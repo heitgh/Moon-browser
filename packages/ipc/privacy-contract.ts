@@ -13,7 +13,7 @@ export interface PrivacyState {
   readonly editable: boolean;
   readonly warning?: string;
   readonly saved?: boolean;
-  readonly protection: { readonly phase: "loading" | "active" | "disabled" | "failed"; readonly enabled: boolean };
+  readonly protection: { readonly phase: "idle" | "loading" | "active" | "disabled" | "failed"; readonly enabled: boolean };
   readonly permissions: readonly SitePermissionRecord[];
 }
 

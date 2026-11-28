@@ -25,7 +25,9 @@ export class Toolbar {
   readonly home = button("moon-nav-button", "Página inicial pela toolbar", "home");
   readonly bookmark = button("moon-nav-button moon-bookmark-button", "Adicionar aos favoritos", "star");
   readonly securityPill = button("moon-security-pill", "Proteção e AdBlock", "shield");
-  readonly securityText = element("span", "moon-security-text", "AdBlock carregando");
+  // Rótulo antes do primeiro status chegar. Não diz "carregando": na subida o
+  // motor pode estar só ocioso, esperando a primeira navegação.
+  readonly securityText = element("span", "moon-security-text", "AdBlock");
   readonly downloads = button("moon-nav-button", "Abrir downloads pela toolbar", "download");
   readonly modules = button("moon-nav-button", "Abrir módulos pela toolbar", "plugin");
   readonly profile = button("moon-nav-button", "Gerenciar perfis", "moon");
