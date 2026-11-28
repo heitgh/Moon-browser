@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyMemory, localResearch, parseMemory, parseSources, researchUrl } from "../../packages/research/research.js";
+import { emptyMemory, localResearch, parseMemory, parseSources, researchSourceUrl, researchUrl } from "../../packages/research/research.js";
 const source = { tabId: "one", title: "Fotossíntese", url: "https://example.org/study", text: "A fotossíntese converte energia luminosa em energia química. As plantas utilizam água e dióxido de carbono.", truncated: false };
 describe("local research boundaries", () => {
   it("keeps every excerpt tied to the original source and declares its method", () => {
@@ -24,6 +24,38 @@ describe("local research boundaries", () => {
     expect(localResearch([{ ...source, text }], "short").markdown).toContain(`> ${text} [1]`);
   });
   it.each(["file:///etc/passwd", "javascript:alert(1)", "https://user:secret@example.org", "https://bank.example.org", "https://example.org/login", "https://example.org/?token=abc"]) ("blocks unsafe or potentially sensitive URL %s", url => { expect(() => researchUrl(url)).toThrow(); });
+  it("strips query and fragment from a cited source URL (SEC05)", () => {
+    // O que vai para a nota, para a memoria e para o Markdown exportado nao
+    // carrega parametros de consulta nem fragmento: e ali que vazam
+    // identificadores de sessao, rastreadores e dados do usuario.
+    expect(researchSourceUrl("https://example.org/artigo?sid=9f3&utm_source=news#secao-2")).toBe("https://example.org/artigo");
+    expect(researchSourceUrl("https://example.org/a/b/")).toBe("https://example.org/a/b/");
+    expect(researchSourceUrl("https://example.org")).toBe("https://example.org/");
+  });
+
+  it("validates a cited source URL against the full address, not the trimmed one", () => {
+    // A checagem de pagina sensivel tem de ver a query ANTES de ela ser removida,
+    // senao bastaria por o segredo na query para passar pelo filtro.
+    expect(() => researchSourceUrl("https://example.org/?token=abc")).toThrow();
+    expect(() => researchSourceUrl("https://example.org/pagina?senha=123")).toThrow();
+    expect(() => researchSourceUrl("javascript:alert(1)")).toThrow();
+  });
+
+  it("keeps query and fragment in the navigable URL, so restoring a session reopens the right page", () => {
+    // researchUrl alimenta research:session-urls e research:restore-session, que
+    // reabrem abas de verdade. Minimizar aqui reabriria a pagina errada.
+    expect(researchUrl("https://example.org/watch?v=abc123")).toBe("https://example.org/watch?v=abc123");
+    expect(researchUrl("https://example.org/doc#trecho")).toBe("https://example.org/doc#trecho");
+  });
+
+  it("cites the trimmed URL in the generated Markdown and never the query string", () => {
+    const resultado = localResearch([{ ...source, url: "https://example.org/study?sid=segredo123&page=4" }], "short");
+    expect(resultado.markdown).toContain("https://example.org/study");
+    expect(resultado.markdown).not.toContain("sid=segredo123");
+    expect(resultado.markdown).not.toContain("page=4");
+    expect(resultado.sources[0]!.url).toBe("https://example.org/study");
+  });
+
   it("rejects oversized, malformed and excessive sources", () => {
     expect(() => parseSources([{ ...source, text: "a".repeat(60001) }])).toThrow(); expect(() => parseSources(Array(6).fill(source))).toThrow(); expect(() => parseSources([null])).toThrow();
   });

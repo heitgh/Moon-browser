@@ -2,6 +2,7 @@
 
 ## 0.6.0-alpha.8 — em desenvolvimento; não publicada
 
+- As URLs citadas pelo Research passaram a ir sem query e sem fragmento para nota, memória e Markdown exportado, onde vazavam identificador de sessão e rastreador (SEC05). A validação de página sensível continua olhando o endereço inteiro antes do corte, e a URL navegável mantém a query, para a retomada de sessão reabrir a página certa.
 - Buscar na página (Ctrl+F): barra com campo, contagem "n de N", ocorrência anterior e seguinte, Esc para fechar e leitura por leitor de tela. Entrada validada na fronteira do IPC e restrita à aba da própria janela; a contagem zera ao navegar. Interruptor `find-in-page`, ligado por padrão.
 - A barra de endereço voltou a ser escrita só pelo frame principal: navegação na mesma página e falha de carregamento vindas de subframe (iframe de terceiro, anúncio, widget) não alteram mais a URL exibida nem levantam erro para a aba inteira (SEC01). Testes defensivos cobrem subframe e frame principal.
 - Ensaio assinado de release agora pode rodar sem publicação; Windows verifica instalador, portátil e executável interno. Feed `signed-alpha` separa a atualização verificada da `alpha.8` do feed legado; a passagem da `alpha.7` exige instalação manual uma vez.
