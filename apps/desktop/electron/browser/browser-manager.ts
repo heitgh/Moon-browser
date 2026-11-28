@@ -642,7 +642,10 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
       this.#nextNavigationTypes.delete(id);
       this.#emitUpdate(id);
     });
-    contents.on("did-navigate-in-page", (_event, url) => {
+    contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+      // A barra de endereço é fronteira de confiança: um subframe (iframe de
+      // terceiro, anúncio, widget) não pode escrever a URL que o usuário vê. SEC01.
+      if (!isMainFrame) return;
       this.#replaceTab(id, { url });
       this.#emitUpdate(id);
     });
@@ -654,8 +657,10 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
       const faviconUrl = favicons.find(url => /^https:\/\//i.test(url) || /^data:image\//i.test(url)); if (!faviconUrl) return;
       this.#replaceTab(id, { faviconUrl }); this.#emitUpdate(id);
     });
-    contents.on("did-fail-load", (_event, errorCode, errorDescription, validatedUrl) => {
-      if (errorCode === -3) return;
+    contents.on("did-fail-load", (_event, errorCode, _errorDescription, validatedUrl, isMainFrame) => {
+      // Mesma fronteira: um subframe que falha não reescreve a barra de endereço
+      // nem levanta erro de navegação para a aba inteira.
+      if (errorCode === -3 || !isMainFrame) return;
       this.#historyCandidates.delete(id);
       this.#replaceTab(id, { loading: false, url: validatedUrl || this.#requireTab(id).url });
       this.#emitUpdate(id, navigationFailureMessage(errorCode));
