@@ -29,6 +29,7 @@ import { configureCompatibilityWebContents, isRecoverableRendererExit, navigatio
 import { denyWebviewAttachment, isWebNavigation, secureWebPreferences } from "../security/web-preferences.js";
 import { clearPrivateSession } from "../security/private-session.js";
 import type { ProfileHistoryEntry, ProfileHistoryNavigationType } from "../../../../packages/ipc/profile-data-contract.js";
+import { findResultFor, type FindInPageRequest, type FindInPageResult, type FindStopRequest } from "../../../../packages/ipc/find-in-page-contract.js";
 
 export interface BrowserNavigationState {
   readonly canGoBack: boolean;
@@ -55,6 +56,7 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
   readonly #closingTabs = new Map<string, Promise<void>>();
   readonly #closingWindows = new Map<string, Promise<void>>();
   readonly #documentVersions = new WeakMap<WebContents, number>();
+  readonly #findResultListeners = new Set<(result: FindInPageResult) => void>();
   readonly #observedGet = new Set<number>();
   readonly #unsafeReload = new Set<number>();
   readonly #surfaces = new Map<string, ElectronBrowserSurface>();
@@ -133,6 +135,29 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
       }
       return parseSources([{ ...(data as object), tabId, url: reviewed.url, title: current.title }])[0]!;
     } finally { if (timeout) clearTimeout(timeout); }
+  }
+
+  onFindResult(listener: (result: FindInPageResult) => void): () => void {
+    this.#findResultListeners.add(listener); return () => this.#findResultListeners.delete(listener);
+  }
+  #emitFindResult(result: FindInPageResult): void {
+    const windowId = this.#tabWindows.get(result.tabId);
+    const host = windowId ? this.windows.get(windowId) : undefined;
+    if (host && !host.isDestroyed() && !host.webContents.isDestroyed()) host.webContents.send("browser:find-result", result);
+    for (const listener of this.#findResultListeners) {
+      try { listener(result); } catch (error) { console.error("Find result listener failed", error); }
+    }
+  }
+  findInPage(request: FindInPageRequest): void {
+    this.#assertTabAvailable(request.tabId);
+    this.#requireSurface(request.tabId).view.webContents.findInPage(request.text, {
+      forward: request.forward, matchCase: request.matchCase, findNext: request.findNext
+    });
+  }
+  stopFindInPage(request: FindStopRequest): void {
+    this.#assertTabAvailable(request.tabId);
+    this.#requireSurface(request.tabId).view.webContents.stopFindInPage(request.action);
+    this.#emitFindResult({ tabId: request.tabId, activeMatch: 0, matches: 0, final: true });
   }
 
   onTabClosed(listener: (id: string) => void): () => void { this.#tabClosedListeners.add(listener); return () => this.#tabClosedListeners.delete(listener); }
@@ -636,7 +661,12 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
       this.#replaceTab(id, { loading: false });
       this.#syncFromContents(id, this.#completeHistoryEntry(id, windowId));
     });
+    contents.on("found-in-page", (_event, result) => {
+      this.#emitFindResult(findResultFor(id, result));
+    });
     contents.on("did-navigate", (_event, url) => {
+      // Documento novo, contagem antiga não vale mais: a barra de busca zera.
+      this.#emitFindResult({ tabId: id, activeMatch: 0, matches: 0, final: true });
       if (!this.#homeTabs.has(id)) this.#replaceTab(id, { url });
       if (!this.#requireTab(id).private && /^https?:\/\//i.test(url)) this.#historyCandidates.set(id, { startedAt: Date.now(), navigationType: this.#nextNavigationTypes.get(id) ?? "link" });
       this.#nextNavigationTypes.delete(id);

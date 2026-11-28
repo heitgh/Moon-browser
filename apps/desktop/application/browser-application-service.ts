@@ -1,4 +1,5 @@
 import { CommandManager } from "../../../packages/core/commands/command-manager.js";
+import type { FindInPageRequest, FindStopRequest } from "../../../packages/ipc/find-in-page-contract.js";
 import { MoonEventBus } from "../../../packages/core/events/event-bus.js";
 import { SessionManager } from "../../../packages/core/sessions/session-manager.js";
 import { MoonStateStore } from "../../../packages/core/state/state-store.js";
@@ -108,6 +109,8 @@ export class BrowserApplicationService {
   setContentVisible(windowId: string, visible: boolean): void { this.browser.setContentVisible(windowId, visible); }
   setSearchTemplate(windowId: string, template: string): void { this.browser.setSearchTemplate(windowId, template); }
   ownsTab(tabId: string, windowId: string): boolean { return this.browser.ownsTab(tabId, windowId); }
+  findInPage(request: FindInPageRequest): void { this.browser.findInPage(request); }
+  stopFindInPage(request: FindStopRequest): void { this.browser.stopFindInPage(request); }
   respondToPermission(windowId: string, requestId: string, granted: boolean): Promise<void> { return this.browser.respondToPermission(windowId, requestId, granted); }
   listPermissions(windowId: string): readonly SitePermissionRecord[] { return this.browser.listPermissions(windowId); }
   clearPermission(windowId: string, origin: string, permission: string): Promise<void> { return this.browser.clearPermission(windowId, origin, permission); }
@@ -202,6 +205,8 @@ export interface BrowserApplicationApi {
   setContentVisible(windowId: string, visible: boolean): void;
   setSearchTemplate(windowId: string, template: string): void;
   ownsTab(tabId: string, windowId: string): boolean;
+  findInPage(request: FindInPageRequest): void;
+  stopFindInPage(request: FindStopRequest): void;
   respondToPermission(windowId: string, requestId: string, granted: boolean): Promise<void>;
   listPermissions(windowId: string): readonly SitePermissionRecord[];
   clearPermission(windowId: string, origin: string, permission: string): Promise<void>;

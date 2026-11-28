@@ -44,6 +44,7 @@ import { HomeView } from "./browser-shell/components/home-view.js";
 import { TabStrip } from "./browser-shell/components/tab-strip.js";
 import { WorkspaceBar } from "./browser-shell/components/workspace-bar.js";
 import { Toolbar } from "./browser-shell/components/toolbar.js";
+import { FindBar } from "./browser-shell/components/find-bar.js";
 import { createMoonProfileBackup } from "../packages/storage/backup/profile-backup.js";
 import { CustomizationStore } from "./customization/customization-store.js";
 import { CustomizationApplier } from "./customization/customization-applier.js";
@@ -64,6 +65,7 @@ import { ProfileSecurityPanel } from "./security/profile-security-panel.js";
 
 const AI_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "ai");
 const MODULES_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "extensions") || featureEnabled(DEFAULT_FEATURE_FLAGS, "plugins");
+const FIND_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "find-in-page");
 
 class BrowserShell {
   readonly #bridge = moonBrowserBridge();
@@ -159,6 +161,16 @@ class BrowserShell {
   #windowGuest = false;
   #activeProfile: LocalProfileSummary | undefined;
   #profiles: readonly LocalProfileSummary[] = [];
+  readonly #findBar = new FindBar({
+    search: (text, options) => {
+      const tabId = this.#activeTabId; if (!tabId) return;
+      void this.#bridge?.findInPage?.(tabId, text, options)?.catch(error => this.#showError(error));
+    },
+    close: () => {
+      const tabId = this.#activeTabId; if (!tabId) return;
+      void this.#bridge?.stopFindInPage?.(tabId)?.catch(() => undefined);
+    }
+  });
   #activeTabId: string | undefined;
   #openDrawer: Drawer | undefined;
   #settings: HTMLElement | undefined;
@@ -198,6 +210,7 @@ class BrowserShell {
     this.#bridge.onDownloadsUpdated(downloads => { this.#downloads = downloads; this.#downloadShelf.render(downloads, this.#nativeUpdate); this.#renderDrawer(); this.#refreshHomeData(); });
     this.#bridge.onAdblockStatus(status => { this.#adblock = status; this.#renderAdblock(); this.#renderDrawer(); });
     this.#bridge.onPermissionRequested(request => this.#permissionController?.enqueue(request));
+    if (FIND_ENABLED) this.#bridge.onFindResult?.(result => { if (result.tabId === this.#activeTabId) this.#findBar.render(result); });
     try {
       const context = await this.#bridge.getWindowContext(); this.#windowPrivate = context.private; this.#windowGuest = context.guest; this.#profiles = await this.#bridge.listLocalProfiles(); this.#activeProfile = this.#profiles.find(profile => profile.id === context.profileId); this.#renderProfileIdentity(); this.#renderPrivateIdentity(); this.#sitePermissions = await this.#bridge.listSitePermissions();
       const legacyRaw = localStorage.getItem(CUSTOMIZATION_V3_STORAGE_KEY) ?? localStorage.getItem(CUSTOMIZATION_V2_STORAGE_KEY);
@@ -325,12 +338,12 @@ class BrowserShell {
 
     const content = el("div", "moon-content"); this.#renderHomeShortcuts(); this.#stage.append(this.#home, this.#viewport, this.#status); content.append(this.#stage);
     this.#zenExit.append(el("span", "", "Sair do Foco")); this.#zenExit.hidden = true; this.#zenExit.addEventListener("click", () => this.#focus?.end());
-    main.append(tabsBar, this.#toolbar.element, this.#workspaceBar.element, content, this.#downloadShelf.element); shell.append(this.#chromeWallpaper, rail, this.#drawer, main); this.container.replaceChildren(shell, this.#zenExit);
+    main.append(tabsBar, this.#toolbar.element, this.#workspaceBar.element, content, this.#findBar.element, this.#downloadShelf.element); shell.append(this.#chromeWallpaper, rail, this.#drawer, main); this.container.replaceChildren(shell, this.#zenExit);
     this.#renderAdblock();
   }
 
   async #createTab(url?: string): Promise<void> { if (!this.#bridge) return; try { const tab = await this.#bridge.createTab(url, this.#workspaceId); this.#tabs.set(tab.id, tab); this.#activeTabId = tab.id; this.#render(); } catch (error) { this.#showError(error); } }
-  async #activate(tabId: string): Promise<void> { if (!this.#bridge || !this.#tabs.has(tabId)) return; if (tabId !== this.#activeTabId && this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); this.#activeTabId = tabId; for (const [id, tab] of this.#tabs) this.#tabs.set(id, { ...tab, active: id === tabId }); this.#render(); try { await this.#bridge.activateTab(tabId); } catch (error) { this.#showError(error); } }
+  async #activate(tabId: string): Promise<void> { if (!this.#bridge || !this.#tabs.has(tabId)) return; if (tabId !== this.#activeTabId) this.#findBar.close(); if (tabId !== this.#activeTabId && this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); this.#activeTabId = tabId; for (const [id, tab] of this.#tabs) this.#tabs.set(id, { ...tab, active: id === tabId }); this.#render(); try { await this.#bridge.activateTab(tabId); } catch (error) { this.#showError(error); } }
   async #close(tabId: string): Promise<void> { if (!this.#bridge) return; try { await this.#bridge.closeTab(tabId); } catch (error) { this.#showError(error); } }
   async #handleClosed(tabId: string): Promise<void> { this.#tabs.delete(tabId); this.#navigation.delete(tabId); this.#favicons.delete(tabId); this.#pendingFavicons.delete(tabId); const tabs = this.#workspaceTabs(); const active = tabs.find(tab => tab.active) ?? tabs.at(-1); this.#activeTabId = active?.id; if (!active && !this.#workspaceDeleting) await this.#createTab(); else if (active) await this.#activate(active.id); this.#renderDrawer(); }
   async #showHome(): Promise<void> { this.#closeDrawer(); if (!this.#bridge) return; if (this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); if (!this.#activeTabId) return this.#createTab(); try { await this.#bridge.showHome(this.#activeTabId); } catch (error) { this.#showError(error); } }
@@ -931,7 +944,7 @@ class BrowserShell {
     window.addEventListener("keydown", event => {
       if (event.defaultPrevented || this.#onboarding) return;
       const mod = event.ctrlKey || event.metaKey; const key = event.key.toLowerCase();
-      if (event.key === "Escape") { if (this.#settingsCenter) void this.#settingsCenter.cancel(); else if (this.#focus?.active) this.#focus.end(); else this.#closeDrawer(); }
+      if (event.key === "Escape") { if (this.#findBar.isOpen) this.#findBar.close(); else if (this.#settingsCenter) void this.#settingsCenter.cancel(); else if (this.#focus?.active) this.#focus.end(); else this.#closeDrawer(); }
       else if (mod && event.key === ",") { event.preventDefault(); void this.#openSettings(); }
       else if (mod && event.shiftKey && key === "z") { event.preventDefault(); if (this.#focus?.active) this.#focus.end(); else this.#toggleDrawer("focus"); }
       else if (mod && event.shiftKey && key === "p") { event.preventDefault(); void this.#openCommandCenter(); }
@@ -939,6 +952,7 @@ class BrowserShell {
       else if (mod && event.shiftKey && key === "e") { event.preventDefault(); if (this.#openDrawer !== "resources") this.#toggleDrawer("resources"); }
       else if (mod && event.shiftKey && key === "w") { event.preventDefault(); this.#toggleDrawer("workspaces"); }
       else if (mod && event.shiftKey && key === "n") { event.preventDefault(); void this.#bridge?.createPrivateWindow(); }
+      else if (mod && key === "f" && FIND_ENABLED) { if (!this.#activeWebSurface()) return; event.preventDefault(); this.#findBar.open(); }
       else if (mod && key === "l") { event.preventDefault(); this.#toolbar.focusOmnibox(); }
       else if (mod && key === "k") { event.preventDefault(); this.#homeView.focusSearch(); }
       else if (mod && key === "t") { event.preventDefault(); void this.#createTab(); }

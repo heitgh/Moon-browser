@@ -119,6 +119,15 @@
 .moon-update-notice p { white-space: pre-wrap; font-size: 12px; }
 
 /* Nexus Inc. — download shelf participates in layout, never overlays a native web view. */
+/* Buscar na página. A página é uma view nativa sobreposta, então a barra é uma
+   faixa de layout (como a prateleira de downloads), não um overlay flutuante. */
+.moon-find-bar { order: 5; flex: 0 0 auto; display: flex; align-items: center; gap: var(--moon-space-2); padding: 6px var(--moon-space-3); border-top: 1px solid var(--moon-border); background: var(--moon-surface); min-height: var(--moon-control-height); }
+.moon-find-bar[hidden] { display: none; }
+.moon-find-input { flex: 1 1 240px; min-width: 0; max-width: 420px; background: var(--moon-bg); border: 1px solid var(--moon-border); border-radius: var(--moon-radius-sm); color: var(--moon-text); font: inherit; min-height: 28px; padding: 0 var(--moon-space-2); }
+.moon-find-input:focus-visible { border-color: var(--moon-user-accent); outline: 2px solid var(--moon-user-accent-soft); outline-offset: 1px; }
+.moon-find-count { color: var(--moon-text-muted); font-size: var(--moon-font-caption); font-variant-numeric: tabular-nums; min-width: 9ch; }
+.moon-find-bar .moon-icon-button[disabled] { cursor: default; opacity: .45; }
+
 .moon-download-shelf { order: 5; flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--moon-border); background: var(--moon-surface); max-height: 180px; overflow: auto; }
 .moon-download-shelf[hidden] { display: none; }
 .moon-download-shelf-item { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; }

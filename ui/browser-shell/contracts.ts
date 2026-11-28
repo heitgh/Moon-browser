@@ -47,10 +47,14 @@ export type { SitePermissionRecord } from "../../packages/ipc/site-permission-co
 import type { ImportResult, ImportSelection, ImportSourceSummary } from "../../packages/ipc/browser-import-contract.js";
 import type { WallpaperLibraryItem, WallpaperLibrarySummary, WallpaperLibraryUpdate } from "../../packages/ipc/wallpaper-library-contract.js";
 import type { CustomizationSchemaV4 } from "../customization/customization-schema.js";
+export type { FindInPageResult } from "../../packages/ipc/find-in-page-contract.js";
 export type { LocalProfileAvatar, LocalProfileSummary } from "../../packages/ipc/local-profile-contract.js";
 import type { CreateLocalProfileRequest, DeleteLocalProfileRequest, LocalProfileSummary, UpdateLocalProfileRequest } from "../../packages/ipc/local-profile-contract.js";
 
 export interface MoonBrowserBridge {
+  findInPage?(tabId: string, text: string, options?: { forward?: boolean; matchCase?: boolean; findNext?: boolean }): Promise<void>;
+  stopFindInPage?(tabId: string, action?: "clearSelection" | "keepSelection"): Promise<void>;
+  onFindResult?(listener: (result: import("../../packages/ipc/find-in-page-contract.js").FindInPageResult) => void): () => void;
   getPrivacyState?(): Promise<import("../../packages/ipc/privacy-contract.js").PrivacyState>;
   configurePrivacy?(settings: import("../../packages/ipc/privacy-contract.js").PrivacySettings): Promise<import("../../packages/ipc/privacy-contract.js").PrivacyState>;
   clearSiteData?(origin: string): Promise<boolean>;
