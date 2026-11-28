@@ -97,7 +97,6 @@ class BrowserShell {
     onOpenProfile: () => this.#toggleDrawer("profiles"),
     onOpenMenu: () => { void this.#openSettings(); }
   }, { ai: AI_ENABLED, modules: MODULES_ENABLED });
-  readonly #omnibox = this.#toolbar.omnibox;
   readonly #homeView = new HomeView(value => { void this.#navigate(value); }, value => { void this.#createTab(value); }, () => this.#toggleDrawer("focus"), {
     onBegin: () => this.#customization.beginPreview(),
     onMove: (source, target) => this.#moveHomeWidget(source, target),
@@ -369,7 +368,7 @@ class BrowserShell {
     const active = this.#activeTabId ? this.#tabs.get(this.#activeTabId) : undefined; this.#renderTabs(); this.#renderWorkspaces(); const isHome = !active || active.url === "moon://newtab"; const isSettings = Boolean(active && isMoonSettingsUrl(active.url));
     document.documentElement.dataset.moonPage = isHome ? "home" : isSettings ? "settings" : "web";
     if (active && isSettings) void this.#ensureSettingsPage(active.url); else if (this.#settingsCenter?.presentation === "page" && !this.#settingsClosing) void this.#dismissSettings(false);
-    this.#home.hidden = !isHome; this.#homeView.setVisible(isHome); this.#omnibox.value = isHome ? "" : active.url; const nav = active ? this.#navigation.get(active.id) : undefined; this.#back.disabled = !nav?.canGoBack; this.#forward.disabled = !nav?.canGoForward;
+    this.#home.hidden = !isHome; this.#homeView.setVisible(isHome); this.#toolbar.syncAddress(isHome ? "" : active.url, active?.id); const nav = active ? this.#navigation.get(active.id) : undefined; this.#back.disabled = !nav?.canGoBack; this.#forward.disabled = !nav?.canGoForward;
     this.#reload.replaceChildren(svg(active?.loading ? "stop" : "reload")); this.#reload.title = active?.loading ? "Parar" : "Recarregar";
     const saved = active ? this.#bookmarks.some(item => item.url === active.url) : false; this.#bookmark.classList.toggle("is-active", saved); this.#bookmark.title = saved ? "Remover dos favoritos" : "Adicionar aos favoritos";
     this.#rail.get("home")?.classList.toggle("is-active", isHome && !this.#openDrawer); if (isHome) this.#refreshHomeData(); requestAnimationFrame(() => this.#syncBounds());
@@ -707,7 +706,7 @@ class BrowserShell {
       onSelectManualImportSource: () => this.#bridge!.selectManualImportSource(),
       onImportBrowserProfile: async (sourceId, categories) => { const result = await this.#bridge!.importBrowserProfile({ sourceId, categories }); await this.#reloadProfileData(); return result; },
       onImportBookmarksHtml: async () => { const result = await this.#bridge!.importBookmarksHtml(); if (result) await this.#reloadProfileData(); return result; },
-      onClose: async completed => { this.#onboarding = undefined; await this.#bridge!.setContentVisible(true); if (completed) { await this.#showHome(); requestAnimationFrame(() => this.#omnibox.focus()); } requestAnimationFrame(() => this.#syncBounds()); }
+      onClose: async completed => { this.#onboarding = undefined; await this.#bridge!.setContentVisible(true); if (completed) { await this.#showHome(); requestAnimationFrame(() => this.#toolbar.focusOmnibox()); } requestAnimationFrame(() => this.#syncBounds()); }
     });
     this.#onboarding = flow;
     this.container.append(flow.element);

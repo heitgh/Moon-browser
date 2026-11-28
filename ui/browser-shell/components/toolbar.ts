@@ -33,6 +33,12 @@ export class Toolbar {
   readonly ai = button("moon-ai-button", "Abrir Moon AI", "sparkles");
   readonly address = element("form", "moon-address");
   readonly spacer = element("span", "moon-toolbar-spacer");
+  /** Aba que a barra de endereço está mostrando, para detectar troca de aba. */
+  #addressTabId: string | undefined;
+  /** Última URL que a aba informou, para detectar navegação de verdade. */
+  #addressSynced = "";
+  /** Há texto digitado e ainda não enviado? Enquanto houver, render não pisa nele. */
+  #addressEdited = false;
 
   constructor(readonly actions: ToolbarActions, readonly features: { readonly ai: boolean; readonly modules: boolean } = { ai: false, modules: false }) {
     this.back.addEventListener("click", actions.onBack);
@@ -47,17 +53,22 @@ export class Toolbar {
     this.omnibox.autocomplete = "off";
     this.omnibox.spellcheck = false;
     this.omnibox.placeholder = "Pesquise ou digite um endereço";
+    // Voltar ao texto idêntico ao da aba não é edição: não há divergência a proteger.
+    this.omnibox.addEventListener("input", () => { this.#addressEdited = this.omnibox.value !== this.#addressSynced; });
     this.omnibox.addEventListener("keydown", event => {
-      if (event.key !== "Enter" || event.isComposing) return;
+      if (event.isComposing) return;
+      // Esc desiste do rascunho e devolve a barra à aba, sem precisar navegar.
+      if (event.key === "Escape") { event.preventDefault(); this.#revertAddress(); return; }
+      if (event.key !== "Enter") return;
       event.preventDefault();
-      actions.onNavigate(this.omnibox.value);
+      this.#submitAddress();
     });
     const go = button("moon-go-button", "Abrir endereço", "chevron");
-    go.addEventListener("click", () => actions.onNavigate(this.omnibox.value));
+    go.addEventListener("click", () => this.#submitAddress());
     this.address.append(this.securityPill, this.omnibox, go);
     this.address.addEventListener("submit", event => {
       event.preventDefault();
-      actions.onNavigate(this.omnibox.value);
+      this.#submitAddress();
     });
 
     this.ai.append(element("span", "", "Moon AI"));
@@ -79,6 +90,51 @@ export class Toolbar {
     for (const item of layout.toolbar.items) { const node = nodes[item.id]; const available = item.id === "ai" ? this.features.ai : item.id === "modules" ? this.features.modules : true; node.hidden = !item.visible || !available; ordered.push(node); }
     this.element.replaceChildren(...ordered);
     this.element.classList.toggle("is-auto-hide", layout.toolbar.autoHide);
+  }
+
+  /**
+   * Enviado deixa de ser pendente: a barra volta a seguir a aba, senão ficaria
+   * congelada no texto antigo para sempre.
+   */
+  #submitAddress(): void {
+    this.#addressEdited = false;
+    this.actions.onNavigate(this.omnibox.value);
+  }
+
+  /** Desiste do rascunho: a barra volta a mostrar o endereço da aba. */
+  #revertAddress(): void {
+    this.#addressEdited = false;
+    this.omnibox.value = this.#addressSynced;
+  }
+
+  /**
+   * Escreve a URL da aba na barra de endereço **sem destruir o que o usuário
+   * está digitando** — e **sem deixar a barra mentir**.
+   *
+   * `#render()` é chamado a cada `TabUpdate` — título, favicon, `loading`
+   * assentando — e antes disso atribuía `omnibox.value` sem condição nenhuma.
+   * Numa aba nova o valor escrito é `""`, então abrir uma aba e digitar um
+   * endereço rápido fazia o texto desaparecer e o Enter enviar vazio.
+   *
+   * A regra tem dois lados, e o segundo é tão importante quanto o primeiro:
+   *
+   * 1. Atualização da **mesma aba com a mesma URL** (título, favicon, fim do
+   *    carregamento) respeita o rascunho — era o defeito original.
+   * 2. **Troca de aba** ou **URL diferente da última informada** sobrescreve o
+   *    rascunho. URL diferente significa navegação de verdade — clique em link,
+   *    redirecionamento, voltar/avançar — e aí o rascunho está velho. Sem isso,
+   *    um rascunho abandonado congelaria a barra pelo resto da vida da aba e ela
+   *    passaria a exibir um endereço que não é o da página: exatamente a mentira
+   *    que o bloco A1/SEC01 existe para impedir.
+   */
+  syncAddress(value: string, tabId: string | undefined): void {
+    const switchedTab = tabId !== this.#addressTabId;
+    const navigated = value !== this.#addressSynced;
+    this.#addressTabId = tabId;
+    this.#addressSynced = value;
+    if (!switchedTab && !navigated && this.#addressEdited) return;
+    this.#addressEdited = false;
+    this.omnibox.value = value;
   }
 
   focusOmnibox(): void {
