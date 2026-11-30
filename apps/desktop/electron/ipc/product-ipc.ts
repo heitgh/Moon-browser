@@ -18,6 +18,7 @@ import { parseImportSelection } from "../../../../packages/ipc/browser-import-co
 import { parseWallpaperLibraryUpdate } from "../../../../packages/ipc/wallpaper-library-contract.js";
 import { parseCreateLocalProfile, parseDeleteLocalProfile, parseLocalProfileId, parseUpdateLocalProfile } from "../../../../packages/ipc/local-profile-contract.js";
 import type { LocalProfileManager } from "../services/local-profile-manager.js";
+import type { DefaultBrowserService } from "../main/default-browser.js";
 import { WallpaperLibraryService } from "../services/wallpaper-library-service.js";
 
 interface IdPayload { readonly id: string; }
@@ -30,7 +31,8 @@ export function registerProductIpc(
   homeDirectory: string,
   moonVersion: string,
   openProfileWindow: (profileId: string) => Promise<void>,
-  consent: NativeConsent
+  consent: NativeConsent,
+  defaultBrowser: DefaultBrowserService
 ): void {
   const themeServices = new Map<string, MoonThemeService>();
   const importerServices = new Map<string, BrowserProfileImportService>();
@@ -206,6 +208,17 @@ export function registerProductIpc(
   router.register("theme:import", async event => { assertNormalWindow(event); return (await themesFor(event)).importFromDialog(); });
   router.register("theme:confirm", async (event, payload: { readonly intentId: string }) => { assertNormalWindow(event); return (await themesFor(event)).confirm(idFrom({ id: payload?.intentId })); });
   router.register("theme:cancel", async (event, payload: { readonly intentId: string }) => (await themesFor(event)).cancel(idFrom({ id: payload?.intentId })));
+  router.register("default-browser:status", () => defaultBrowser.status());
+  // Mexer no sistema é operação de janela normal, como o resto do que escreve
+  // fora do perfil. Consultar o estado pode em qualquer janela.
+  router.register("default-browser:request", event => {
+    // Escreve no sistema do usuario: janela normal, nao anonima e nao de
+    // convidado, como privacy-ipc e research-ipc ja exigem.
+    assertNormalWindow(event);
+    const windowId = windows.idForWebContents(event.sender);
+    if (!windowId || windows.isGuest(windowId)) throw new Error("Use uma janela normal do Moon para mudar o navegador padrao.");
+    return defaultBrowser.makeDefault();
+  });
   router.register("theme:list", async event => (await themesFor(event)).list());
   router.register("theme:apply", async (event, payload: IdPayload) => (await themesFor(event)).apply(idFrom(payload)));
   router.register("theme:activate", async (event, payload: IdPayload) => { assertNormalWindow(event); return (await themesFor(event)).activate(idFrom(payload)); });

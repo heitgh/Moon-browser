@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld("moonBrowser", Object.freeze({
   getResourceSnapshot: () => invoke("resources:snapshot"),
   onResourcesOpen: listener => subscribe("resources:open", listener),
   onShortcut: listener => subscribe("shortcuts:invoke", listener),
+  getDefaultBrowserStatus: () => invoke("default-browser:status"),
+  requestDefaultBrowser: () => invoke("default-browser:request"),
   createPrivateWindow: () => invoke("browser:create-private-window"),
   getTabs: () => invoke("browser:get-tabs"),
   closeTab: tabId => invoke("browser:close-tab", { tabId }),

@@ -1,6 +1,6 @@
 import type { SettingsMode } from "./customization-schema.js";
 
-export type SettingsSection = "appearance" | "layout" | "home" | "typography" | "search" | "data";
+export type SettingsSection = "appearance" | "layout" | "home" | "typography" | "search" | "data" | "system";
 export interface SettingDefinition { readonly id: string; readonly section: SettingsSection; readonly category: string; readonly title: string; readonly description: string; readonly keywords: readonly string[]; readonly level: SettingsMode; readonly scope: "global" | "workspace" | "both"; }
 
 export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
@@ -18,7 +18,8 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   { id: "search-engine", section: "search", category: "Pesquisa", title: "Mecanismo de busca", description: "Escolha e configure o buscador padrão.", keywords: ["google", "duckduckgo", "brave", "buscador", "search engine"], level: "simple", scope: "both" },
   { id: "privacy-controls", section: "data", category: "Privacidade", title: "Cookies, rastreadores e permissões", description: "Gerencie exceções, cookies HTTP e exclusão de dados por site.", keywords: ["privacidade", "cookies", "rastreadores", "permissões", "limpar dados"], level: "simple", scope: "global" },
   { id: "favicons", section: "data", category: "Símbolos dos sites", title: "Favicons e cache local", description: "Controle símbolos, persistência e validade do cache.", keywords: ["ícone do site", "favicon", "símbolo", "site icon", "cache"], level: "advanced", scope: "both" },
-  { id: "settings-page", section: "data", category: "Configurações", title: "Abrir configurações em página completa", description: "Use uma aba interna com mais espaço e links profundos.", keywords: ["abrir configurações em aba", "página completa", "settings page", "moon settings"], level: "simple", scope: "global" }
+  { id: "settings-page", section: "data", category: "Configurações", title: "Abrir configurações em página completa", description: "Use uma aba interna com mais espaço e links profundos.", keywords: ["abrir configurações em aba", "página completa", "settings page", "moon settings"], level: "simple", scope: "global" },
+  { id: "default-browser", section: "system", category: "Sistema", title: "Navegador padrão", description: "Abrir links de outros programas no Moon.", keywords: ["navegador padrão", "default browser", "abrir links", "padrão do sistema", "aplicativo padrão"], level: "simple", scope: "global" }
 ];
 
 export function searchSettings(query: string): readonly SettingDefinition[] {

@@ -30,6 +30,8 @@ import { registerProductIpc } from "../ipc/product-ipc.js";
 import { IpcRouter } from "../ipc/ipc-router.js";
 import { registerApplicationLifecycle } from "./app-lifecycle.js";
 import { installApplicationMenu } from "./application-menu.js";
+import { DefaultBrowserService } from "./default-browser.js";
+import { externalUrlsFrom, openExternalLinks, type ExternalLinkHost } from "./external-links.js";
 import { WindowManager } from "./window-manager.js";
 import { ElectronAdblockService } from "../services/adblock-service.js";
 import { ElectronDownloadManager } from "../services/download-manager.js";
@@ -382,11 +384,23 @@ app.whenReady().then(async () => {
     }
     }
   });
-  registerProductIpc(ipc, downloads, profiles, windows, app.getPath("home"), app.getVersion(), profileId => createMainWindow(false, profileId), consent);
+  registerProductIpc(ipc, downloads, profiles, windows, app.getPath("home"), app.getVersion(), profileId => createMainWindow(false, profileId), consent, new DefaultBrowserService({
+    packaged: app.isPackaged,
+    portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
+    appImage: Boolean(process.env.APPIMAGE),
+    platform: process.platform,
+    isDefaultProtocolClient: protocol => app.isDefaultProtocolClient(protocol),
+    setAsDefaultProtocolClient: protocol => app.setAsDefaultProtocolClient(protocol),
+    openExternal: url => shell.openExternal(url)
+  }));
   registerPrivacyIpc(ipc, windows, profiles, privacy, adblock, consent, browser);
   if (featureEnabled(DEFAULT_FEATURE_FLAGS, "research")) registerResearchIpc(ipc, windows, browser, application, profiles, consent);
   registerApplicationLifecycle(windows, createMainWindow);
   await createMainWindow();
+  // Arranque a frio por um link: com o Moon fechado, o endereço clicado chega
+  // na linha de comando desta primeira instância. Sem isto, só a abertura a
+  // partir de um Moon já rodando funcionaria.
+  void openExternalLinks(externalLinkHost(), externalUrlsFrom(process.argv.slice(1)));
   if (!offlineTest) void adblock.initialize();
 }).catch(error => {
   // Closing during loadFile aborts navigation; it is not a startup failure.
@@ -430,6 +444,26 @@ app.on("before-quit", event => {
   });
 });
 
-// A second launch or external link may focus a gate, never bypass it or navigate.
-app.on("second-instance", () => { if (!accessController?.focusGate()) windows.list()[0]?.focus(); });
-app.on("open-url", event => { event.preventDefault(); accessController?.focusGate(); });
+// Um segundo lançamento ou link externo pode focar um portão, nunca contorná-lo.
+// Sem portão, o link ABRE: é o que faz "ser o navegador padrão" valer algo. As
+// regras de esquema, portão e tipo de janela vivem em external-links.ts.
+const externalLinkHost = (): ExternalLinkHost => ({
+  focusGate: () => accessController?.focusGate() ?? false,
+  targetWindow: () => {
+    for (const window of windows.list()) {
+      const id = windows.idForWebContents(window.webContents);
+      if (!id || windows.isPrivate(id) || windows.isGuest(id)) continue;
+      if (accessController?.service.status(windows.profileId(id)).locked) continue;
+      return id;
+    }
+    return undefined;
+  },
+  openInTab: async (windowId, url) => { await browser.createTab(windowId, { url }); },
+  focus: windowId => { windows.get(windowId)?.focus(); }
+});
+app.on("second-instance", (_event, argv) => { void openExternalLinks(externalLinkHost(), externalUrlsFrom(argv)); });
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  const parsed = externalUrlsFrom([url]);
+  void openExternalLinks(externalLinkHost(), parsed);
+});

@@ -155,7 +155,9 @@ class BrowserShell {
   #noteDocuments: ProfileNoteDocument[] = [];
   #shortcuts = load<Shortcut[]>(KEYS.shortcuts, []);
   #themes = load<SavedTheme[]>(KEYS.themes, []);
-  #adblock: AdblockStatus = { phase: "loading", enabled: true, blockedCount: 0 };
+  // "idle" e não "loading": antes do primeiro status chegar nada está carregando,
+  // e dizer "carregando" seria mentira na tela desde o primeiro quadro.
+  #adblock: AdblockStatus = { phase: "idle", enabled: true, blockedCount: 0 };
   #sitePermissions: readonly SitePermissionRecord[] = [];
   #workspaceDeleting = false;
   #workspaceId = this.#workspaces.find(workspace => !workspace.archived)?.id ?? "research";
@@ -669,6 +671,8 @@ class BrowserShell {
         }).element
         : undefined,
       onCheckUpdates: () => this.#checkUpdates(),
+      ...(this.#bridge?.getDefaultBrowserStatus ? { onDefaultBrowserStatus: () => this.#bridge!.getDefaultBrowserStatus!() } : {}),
+      ...(this.#bridge?.requestDefaultBrowser ? { onRequestDefaultBrowser: () => this.#bridge!.requestDefaultBrowser!() } : {}),
       onFetchWallpaper: url => this.#bridge?.fetchWallpaper(url) ?? Promise.reject(new Error("Wallpapers HTTPS exigem o aplicativo desktop.")),
       onImportMoonTheme: () => this.#bridge?.importMoonTheme() ?? Promise.reject(new Error("Moon Themes exigem o aplicativo desktop.")),
       onConfirmMoonTheme: intentId => this.#bridge?.confirmMoonTheme(intentId) ?? Promise.reject(new Error("Moon Themes exigem o aplicativo desktop.")),
@@ -786,13 +790,13 @@ class BrowserShell {
     const route = normalizeMoonInternalUrl(url)?.split("/").at(-1);
     if (route === "settings") return { section: "appearance", mode: "simple", view: "section" };
     if (route === "all" || route === "personalize") return { section: "appearance", mode: "advanced", view: "all" };
-    const sections: Readonly<Record<string, SettingsSection>> = { appearance: "appearance", themes: "appearance", home: "home", sidebar: "layout", workspaces: "data", search: "search", privacy: "data", advanced: this.#customization.document.experience.lastSection as SettingsSection };
+    const sections: Readonly<Record<string, SettingsSection>> = { appearance: "appearance", themes: "appearance", home: "home", sidebar: "layout", workspaces: "data", search: "search", privacy: "data", system: "system", advanced: this.#customization.document.experience.lastSection as SettingsSection };
     return { section: sections[route ?? ""] ?? "appearance", mode: "advanced", view: "section" };
   }
 
   #settingsUrl(section: SettingsSection, mode: SettingsMode, view: SettingsView): string {
     if (mode === "simple") return "moon://settings/settings"; if (view === "all") return "moon://settings/all";
-    const route: Readonly<Record<SettingsSection, string>> = { appearance: "appearance", layout: "sidebar", home: "home", typography: "advanced", search: "search", data: "privacy" };
+    const route: Readonly<Record<SettingsSection, string>> = { appearance: "appearance", layout: "sidebar", home: "home", typography: "advanced", search: "search", data: "privacy", system: "system" };
     return `moon://settings/${route[section]}`;
   }
   async #reloadProfileData(): Promise<void> {
