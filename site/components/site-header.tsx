@@ -109,6 +109,15 @@ export function SiteHeader({ locale, copy, paths, preferences }: SiteHeaderProps
             {copy.nav.downloads}
           </Link>
 
+          <Link
+            href={`/${locale}/account`}
+            className="account-link"
+            aria-current={normalizedPath === `/${locale}/account` ? "page" : undefined}
+            transitionTypes={["site-lateral"]}
+          >
+            {copy.nav.account}
+          </Link>
+
           <MobileNavigation label={copy.nav.menu}>
             {items.map((item) => (
               <Link
@@ -121,6 +130,14 @@ export function SiteHeader({ locale, copy, paths, preferences }: SiteHeaderProps
                 {item.label}
               </Link>
             ))}
+            <Link
+              href={`/${locale}/account`}
+              className="mobile-navigation-link"
+              aria-current={normalizedPath.startsWith(`/${locale}/account`) ? "page" : undefined}
+              transitionTypes={["site-lateral"]}
+            >
+              {copy.nav.account}
+            </Link>
           </MobileNavigation>
         </div>
       </div>

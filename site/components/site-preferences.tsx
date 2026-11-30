@@ -3,20 +3,30 @@
 import {
   createContext,
   use,
+  useEffect,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
+import useSWR from "swr";
+import { createClient } from "@/lib/supabase/client";
 import type { Locale } from "@/lib/i18n";
 import type { SiteCopy } from "@/lib/messages/types";
 
 type Appearance = "system" | "dark" | "light" | "contrast";
 type MotionPreference = "system" | "reduce";
 
-interface PreferencesValue {
+interface SavedPreferences {
+  userId: string;
   appearance: Appearance;
   textScale: number;
   motion: MotionPreference;
+}
+
+type PreferencePatch = Partial<Pick<SavedPreferences, "appearance" | "textScale" | "motion">>;
+type LocalPreferences = Pick<SavedPreferences, "appearance" | "textScale" | "motion">;
+
+interface PreferencesValue extends LocalPreferences {
   setAppearance: (value: Appearance) => void;
   decreaseText: () => void;
   increaseText: () => void;
@@ -24,35 +34,99 @@ interface PreferencesValue {
   reset: () => void;
 }
 
+const DEFAULT_PREFERENCES: LocalPreferences = {
+  appearance: "system",
+  textScale: 1,
+  motion: "system",
+};
 const PreferencesContext = createContext<PreferencesValue | null>(null);
 
+async function loadSavedPreferences(): Promise<SavedPreferences | null> {
+  try {
+    const supabase = createClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return null;
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) return null;
+    const { data, error } = await supabase
+      .from("user_preferences")
+      .select("appearance, text_scale_percent, reduce_motion")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (error || !data) return null;
+    return {
+      userId: user.id,
+      appearance: data.appearance as Appearance,
+      textScale: data.text_scale_percent / 100,
+      motion: data.reduce_motion ? "reduce" : "system",
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function SitePreferencesProvider({ children }: { children: ReactNode }) {
-  const [appearance, setAppearance] = useState<Appearance>("system");
-  const [textScale, setTextScale] = useState(1);
-  const [motion, setMotion] = useState<MotionPreference>("system");
+  const [localPreferences, setLocalPreferences] = useState<LocalPreferences>(DEFAULT_PREFERENCES);
+  const { data: saved, mutate } = useSWR<SavedPreferences | null>("moon-site-preferences", loadSavedPreferences, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  });
+  const preferences = saved ?? localPreferences;
+  const { appearance, textScale, motion } = preferences;
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = textScale === 1 ? "" : `${textScale * 100}%`;
+  }, [textScale]);
+
+  async function persist(patch: PreferencePatch) {
+    if (saved === null) return;
+    try {
+      const supabase = createClient();
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) return;
+      const databasePatch = {
+        ...(patch.appearance ? { appearance: patch.appearance } : {}),
+        ...(patch.textScale !== undefined ? { text_scale_percent: Math.round(patch.textScale * 100) } : {}),
+        ...(patch.motion ? { reduce_motion: patch.motion === "reduce" } : {}),
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await supabase.from("user_preferences").update(databasePatch).eq("user_id", user.id);
+      if (error && saved?.userId === user.id) await mutate();
+    } catch {
+      return;
+    }
+  }
+
+  function updatePreferences(patch: PreferencePatch) {
+    if (saved) {
+      void mutate({ ...saved, ...patch }, { revalidate: false });
+    } else {
+      setLocalPreferences((current) => ({ ...current, ...patch }));
+    }
+    void persist(patch);
+  }
 
   function changeTextScale(direction: -1 | 1) {
     const next = Math.min(2, Math.max(1, textScale + direction * 0.25));
-    setTextScale(next);
-    document.documentElement.style.fontSize = next === 1 ? "" : `${next * 100}%`;
+    updatePreferences({ textScale: next });
+  }
+
+  function toggleMotion() {
+    updatePreferences({ motion: motion === "reduce" ? "system" : "reduce" });
   }
 
   function reset() {
-    setAppearance("system");
-    setTextScale(1);
-    setMotion("system");
-    document.documentElement.style.fontSize = "";
+    updatePreferences({ appearance: "system", textScale: 1, motion: "system" });
   }
 
   const value: PreferencesValue = {
     appearance,
     textScale,
     motion,
-    setAppearance,
+    setAppearance: (next) => updatePreferences({ appearance: next }),
     decreaseText: () => changeTextScale(-1),
     increaseText: () => changeTextScale(1),
-    toggleMotion: () =>
-      setMotion((current) => (current === "reduce" ? "system" : "reduce")),
+    toggleMotion,
     reset,
   };
 

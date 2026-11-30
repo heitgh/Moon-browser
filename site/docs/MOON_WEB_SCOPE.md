@@ -2,26 +2,31 @@
 
 **Revisão:** 2026-11-30 · **Repositório:** `heitgh/Moon-browser` · **Base do produto auditada:** `56aa12569b146a6704a73f8f05614630faf2e184` · **Commit do site:** `03e4cd3`.
 
-## Fase ativa: site público informativo (Fase 1)
+## Fase ativa: Fase 2 em prévia técnica
 
-Este diretório implementa uma superfície web independente do runtime Electron. O escopo inclui Home, recursos com limites, downloads/releases oficiais, sobre, contribuição técnica, ajuda e documentos legais preliminares, nos idiomas `pt-BR`, `en` e `es`. Inclui demonstração visual efêmera de paleta/wallpaper; ela não grava preferências, altera o aplicativo nem exporta `.moontheme`.
+Este diretório segue independente do runtime Electron e mantém o site público da Fase 1 nos idiomas `pt-BR`, `en` e `es`. A Fase 2 agora inclui autenticação por e-mail e senha via Supabase Auth, callback/recuperação, perfil público opcional, preferências privadas e envio de pacotes `.moontheme` validados no servidor.
 
-A fonte de downloads é somente a API pública do GitHub para `heitgh/Moon-browser`; links de artefatos são aceitos apenas sob a origem e o caminho oficial de releases. Não há upload, autenticação, comentários, analytics, e-commerce, banco, blog publicado, catálogo comunitário, doações nem integração com a conta do visitante. Nada de credenciais ou serviços pagos foi adicionado.
+A conta exige confirmação de e-mail para edição pública e envio de temas. Perfis começam privados; e-mail e preferências privadas não são consultados pela página pública. Pacotes válidos são armazenados no bucket privado `theme-submissions`, vinculados ao autor e registrados em versões com estado `pending`. Nenhum arquivo é publicado, executado ou aplicado automaticamente. A galeria pública, favoritos, denúncias, fila de moderação e download não estão ativos nesta entrega.
+
+O projeto Supabase ativo foi conectado após escolha explícita do usuário. As migrações criaram tabelas, políticas RLS e armazenamento privado; nenhum dado de usuários foi migrado, e nenhum usuário de teste foi criado. O site continua em prévia: a integração não representa aceite da Fase 2 nem autorização de publicação pública.
 
 ## Decisões de segurança e publicação
 
 - A alpha.7 é a última pré-release pública encontrada na API oficial em 2026-11-29. O código `alpha.8` no branch auditado **não** é apresentado como instalador disponível.
 - O domínio encontrado no README/media kit ainda não teve propriedade verificada pelo `vercel` CLI nesta entrega. `MOON_WEB_BASE_URL` fica vazio por padrão; sem uma origem configurada, o app não emite canonical/sitemap indexável e `robots.txt` bloqueia indexação.
 - Não foi feito deploy público, alteração de domínio/DNS, cobrança, migração de licença ou ação de publicação.
-- A conta de hospedagem poderá guardar metadados de conexão em logs; a configuração e a retenção do provedor não foram verificadas. Por isso as páginas legais são identificadas como preliminares e não alegam revisão jurídica.
+- Vercel e Supabase podem registrar metadados de conexão. Retenção numérica, expiração de backups, rotina de limpeza, reaplicação de exclusões após restauração e política jurídica da comunidade ainda não foram aprovadas; as páginas legais permanecem preliminares.
+- A exclusão de contas está desabilitada porque o destino dos temas publicados após exclusão não foi escolhido. `themes.owner_id` usa `ON DELETE RESTRICT` para impedir remoção silenciosa. Não há moderador provisionado; envios permanecem privados e pendentes.
 
 ## Estado
 
-**Fase 1: implementação pronta para revisão técnica; não aceita nem publicada.** Typecheck, lint, testes, build, auditoria de dependências, rotas, acessibilidade automatizada e responsividade foram executados; `MOON_WEB_VALIDATION.md` registra resultados e limites. O score SEO do Lighthouse permanece 66 porque a origem canônica não foi confirmada e o preview é intencionalmente `noindex`. Propriedade do domínio, revisão legal/da marca, validação com leitor de tela, staging separado e aceite humano continuam pendentes; deploy público não foi autorizado nem executado. Fases 2 (contas, temas comunitários/moderação) e 3 (blog/apoio/analytics opcional) não foram iniciadas. Antes de Fase 2 é necessário provisionar e aprovar um serviço de autenticação/armazenamento e confirmar retenção, titularidade, moderadores e canal privado de segurança. Fase 3 requer, além disso, conteúdo editorial e eventual destinatário de apoio aprovados. A próxima decisão é registrada em `MOON_WEB_VALIDATION.md`.
+**Fase 1: pronta para revisão técnica; não aceita nem publicada. Fase 2: fundação técnica em prévia, incompleta e não aceita.** Typecheck, lint, testes, build, auditoria de dependências, rotas, acessibilidade automatizada e responsividade da Fase 1 estão registrados em `MOON_WEB_VALIDATION.md`. Supabase está conectado e o schema/RLS/bucket privado foram aplicados; auth, perfil, preferências e envio de pacotes estão implementados, mas não houve teste com conta real nem publicação. Faltam retenção numérica e rotina de limpeza/backup, política para temas publicados após exclusão, canal privado de segurança, direitos/licenças confirmados, provisionamento de moderadores, fluxo de revisão/apelação, galeria, favoritos, denúncias, download seguro e exclusão de conta. A hospedagem de preview não substitui staging protegido. Propriedade do domínio, revisão legal/da marca, validação externa de acessibilidade e aceite humano continuam pendentes; deploy público não foi autorizado nem executado. A Fase 3 (blog/apoio/analytics opcional) não foi iniciada. A próxima decisão do responsável deve resolver os gates de retenção e destino dos temas antes de habilitar exclusão ou lançamento comunitário.
 
-## Critérios para retomar
+## Gates pendentes antes de ativar/publicar a Fase 2
 
-1. Validar a matriz em `MOON_WEB_CAPABILITIES.md` contra um instalador publicamente distribuído, não apenas contra o branch de desenvolvimento.
-2. Associar uma URL de produção somente após verificação da propriedade e aprovação do responsável.
-3. Revisar titularidade/nome jurídico, aviso de privacidade, termos, política de incidentes e direitos de marca/mídia antes de publicação pública.
-4. Manter as fases futuras separadas, com integração e controles de acesso verificados antes de qualquer dado persistente.
+1. Aprovar a matriz de retenção com prazos numéricos, finalidade, rotina de limpeza, expiração de backups e reaplicação de exclusões após restauração.
+2. Decidir o destino de temas publicados quando uma conta é excluída; manter a confirmação explícita do autor e a retirada imediata da distribuição.
+3. Confirmar titularidade/licença dos assets, política de conteúdo, canal privado de segurança e moderadores; provisionar o primeiro administrador por procedimento controlado.
+4. Implementar e testar revisão, rejeição com motivo, apelação, denúncia, publicação e downloads privados com URL de curta duração; nenhum destes fluxos está ativo nesta prévia.
+5. Revisar política de privacidade/termos por pessoa responsável e confirmar domínio, staging protegido, restore de backup e fluxo de exclusão antes de aceitar dados reais.
+6. Validar a matriz de capacidades contra um instalador público e manter a Fase 3 separada. Deploy público não foi autorizado nem executado.

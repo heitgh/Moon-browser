@@ -24,6 +24,7 @@ export interface SiteCopy {
     about: string;
     contribute: string;
     help: string;
+    account: string;
     menu: string;
     skip: string;
     language: string;
