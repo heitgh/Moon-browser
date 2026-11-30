@@ -63,10 +63,13 @@ import { CommandCenter, type CommandCenterItem } from "./command-center/command-
 import { MoonNotesPanel } from "./notes/moon-notes-panel.js";
 import { ProfileSecurityPanel } from "./security/profile-security-panel.js";
 import { SHORTCUTS, findShortcut, type Shortcut as KeyboardShortcut } from "../packages/shortcuts/keyboard-shortcuts.js";
+import { OmniboxSuggestions } from "./browser-shell/components/omnibox-suggestions.js";
+import { buildOmniboxSuggestions, type OmniboxSuggestion } from "../packages/omnibox/suggestions.js";
 
 const AI_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "ai");
 const MODULES_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "extensions") || featureEnabled(DEFAULT_FEATURE_FLAGS, "plugins");
 const FIND_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "find-in-page");
+const SUGGESTIONS_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "omnibox-suggestions");
 
 class BrowserShell {
   readonly #bridge = moonBrowserBridge();
@@ -98,7 +101,8 @@ class BrowserShell {
     onOpenDownloads: () => this.#toggleDrawer("downloads"),
     onOpenModules: () => this.#toggleDrawer("extensions"),
     onOpenProfile: () => this.#toggleDrawer("profiles"),
-    onOpenMenu: () => { void this.#openSettings(); }
+    onOpenMenu: () => { void this.#openSettings(); },
+    onOmniboxInput: value => this.#refreshOmniboxSuggestions(value)
   }, { ai: AI_ENABLED, modules: MODULES_ENABLED });
   readonly #homeView = new HomeView(value => { void this.#navigate(value); }, value => { void this.#createTab(value); }, () => this.#toggleDrawer("focus"), {
     onBegin: () => this.#customization.beginPreview(),
@@ -133,6 +137,7 @@ class BrowserShell {
   readonly #bookmark = this.#toolbar.bookmark;
   readonly #securityPill = this.#toolbar.securityPill;
   readonly #securityText = this.#toolbar.securityText;
+  readonly #omniboxSuggestions = new OmniboxSuggestions(this.#toolbar.omnibox, { onActivate: suggestion => this.#activateSuggestion(suggestion) });
   readonly #status = el("div", "moon-status");
   readonly #updateButton = btn("moon-update-entry", "Verificar atualizações", "download");
   readonly #privateBadge = el("div", "moon-private-badge", "ANÔNIMO");
@@ -198,6 +203,23 @@ class BrowserShell {
       if (saved) await this.#reloadProfileData(); return saved;
     } });
     this.#permissionController = this.#bridge ? new PermissionPromptController({ container, bridge: this.#bridge, onError: error => this.#showError(error), onPermissionsChanged: records => { this.#sitePermissions = records; this.#renderDrawer(); }, onIdle: async () => { if (!this.#settings) await this.#bridge!.setContentVisible(true); } }) : undefined;
+    if (SUGGESTIONS_ENABLED) {
+      // A lista fica sob a barra de endereço; a Toolbar segue dona das teclas e
+      // só consulta este controlador antes de navegar (B3).
+      this.#toolbar.address.append(this.#omniboxSuggestions.element);
+      this.#toolbar.attachSuggestions({
+        isOpen: () => this.#omniboxSuggestions.isOpen,
+        move: delta => this.#omniboxSuggestions.move(delta),
+        close: () => this.#omniboxSuggestions.close(),
+        activate: () => {
+          const suggestion = this.#omniboxSuggestions.activeSuggestion();
+          if (!suggestion) return false;
+          this.#omniboxSuggestions.close();
+          this.#activateSuggestion(suggestion);
+          return true;
+        }
+      });
+    }
     this.#notesPanel = new MoonNotesPanel({ mutate: mutation => this.#mutateProfileData(mutation), refresh: () => this.#reloadProfileData(), onScratchChanged: content => { this.#notes = content; this.#refreshHomeData(); }, activeContext: () => { const tab = this.#activeTabId ? this.#tabs.get(this.#activeTabId) : undefined; return { ...(tab && this.#isWeb(tab.url) ? { url: tab.url } : {}), ...(tab ? { tabId: tab.id } : {}), workspaceId: this.#workspaceId }; }, importMarkdown: () => this.#bridge?.importMarkdownNote() ?? Promise.resolve(null), exportMarkdown: id => this.#bridge?.exportMarkdownNote(id) ?? Promise.resolve(false) });
   }
 
@@ -367,6 +389,33 @@ class BrowserShell {
     this.#tabs.delete(tabId); this.#navigation.delete(tabId); this.#favicons.delete(tabId); this.#pendingFavicons.delete(tabId); const tabs = this.#workspaceTabs(); const active = tabs.find(tab => tab.active) ?? tabs.at(-1); this.#activeTabId = active?.id; if (!active && !this.#workspaceDeleting) await this.#createTab(); else if (active) await this.#activate(active.id); this.#renderDrawer(); }
   async #showHome(): Promise<void> { this.#closeDrawer(); if (!this.#bridge) return; if (this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); if (!this.#activeTabId) return this.#createTab(); try { await this.#bridge.showHome(this.#activeTabId); } catch (error) { this.#showError(error); } }
   async #navigate(value: string, bypassFocus = false): Promise<void> { if (!this.#bridge || !value.trim()) return; const url = this.#resolveInput(value); if (url === "moon://newtab") return this.#showHome(); if (!bypassFocus && this.#focus && !this.#focus.isAllowed(url, this.#workspaceId)) { this.#focus.interrupt(); this.#pendingFocusNavigation = url; this.#toggleDrawer("focus"); return; } this.#pendingFocusNavigation = undefined; this.#closeDrawer(); if (this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); if (!this.#activeTabId) return this.#createTab(url); this.#status.textContent = ""; try { const internal = normalizeMoonInternalUrl(url); if (internal) await this.#bridge.showInternalPage(this.#activeTabId, internal); else await this.#bridge.navigate(this.#activeTabId, url); } catch (error) { this.#showError(error); } }
+  /** Recalcula a lista de sugestões ao digitar; `open([])` fecha sozinho (B3). */
+  #refreshOmniboxSuggestions(value: string): void {
+    if (!SUGGESTIONS_ENABLED) return;
+    const search = this.#customization.config.search;
+    const provider = search.providers.find(item => item.id === search.defaultEngine);
+    // Histórico só em janela normal: não sugerir em janela anônima o que ela
+    // não guarda. Favoritos são do perfil e podem aparecer.
+    const history = this.#windowPrivate ? [] : this.#history.map(item => ({ title: item.title, url: item.url }));
+    const bookmarks = this.#bookmarks.map(item => ({ title: item.title, url: item.url }));
+    const commands = this.#commandItems()
+      .filter(item => item.kind === "command")
+      .map(item => ({ id: item.id, title: item.title, keywords: item.keywords }));
+    const items = buildOmniboxSuggestions(value, {
+      history, bookmarks, commands, searchEngineLabel: provider?.name ?? "web"
+    });
+    this.#omniboxSuggestions.open(items);
+  }
+
+  #activateSuggestion(suggestion: OmniboxSuggestion): void {
+    if (suggestion.kind === "command") {
+      const command = this.#commandItems().find(item => item.id === suggestion.commandId);
+      void command?.action();
+      return;
+    }
+    if (suggestion.value) void this.#navigate(suggestion.value);
+  }
+
   #resolveInput(value: string): string {
     const trimmed = value.trim(); const internal = normalizeMoonInternalUrl(trimmed); if (internal) return internal; const generic = resolveNavigationInput(trimmed); if (!generic.includes("duckduckgo.com/?q=")) return generic;
     const search = this.#customization.config.search; const keywordMatch = /^(?<keyword>[a-z0-9-]+):\s*(?<query>.+)$/i.exec(trimmed);

@@ -216,7 +216,7 @@ describe("Moon browser shell", () => {
     tabUpdateListeners[0]?.({ tab: { ...tab, url: "https://suggestion.test/", title: "Suggestion Site", active: true, loading: false }, navigation: { canGoBack: false, canGoForward: false }, historyEntry: { schemaVersion: 2, id: "visit-suggestion", title: "Suggestion Site", url: "https://suggestion.test/", time: startedAt, startedAt, source: "navigation", navigationType: "typed" } }); await flush();
     tabUpdateListeners[0]?.({ tab, navigation: { canGoBack: true, canGoForward: false } }); await flush();
     const search = document.querySelector(".moon-home-search-input") as HTMLInputElement; search.value = "suggestion"; search.dispatchEvent(new Event("input", { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 120));
-    expect(document.querySelector('[role="listbox"]')?.textContent).toContain("Suggestion Site");
+    expect(document.querySelector(".moon-home-suggestions")?.textContent).toContain("Suggestion Site");
     search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await flush();
     expect(navigate).toHaveBeenCalledWith(expect.any(String), "https://suggestion.test/");
   });

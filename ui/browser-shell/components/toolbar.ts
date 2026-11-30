@@ -14,6 +14,21 @@ export interface ToolbarActions {
   readonly onOpenModules: () => void;
   readonly onOpenProfile: () => void;
   readonly onOpenMenu: () => void;
+  /** Texto mudou na omnibox, para a shell recalcular as sugestões (B3). */
+  readonly onOmniboxInput?: (value: string) => void;
+}
+
+/**
+ * A shell implementa isto e entrega à Toolbar com `attachSuggestions`. A
+ * Toolbar continua dona das teclas da omnibox (foi a regra do bloco de
+ * edição), e só consulta o controlador antes de navegar.
+ */
+export interface OmniboxSuggestionController {
+  isOpen(): boolean;
+  move(delta: 1 | -1): void;
+  /** Ativa a sugestão destacada; devolve true se havia uma e ela agiu. */
+  activate(): boolean;
+  close(): void;
 }
 
 export class Toolbar {
@@ -41,6 +56,12 @@ export class Toolbar {
   #addressSynced = "";
   /** Há texto digitado e ainda não enviado? Enquanto houver, render não pisa nele. */
   #addressEdited = false;
+  #suggestions: OmniboxSuggestionController | undefined;
+
+  /** Liga a lista de sugestões da omnibox (B3). Opcional: sem ela, nada muda. */
+  attachSuggestions(controller: OmniboxSuggestionController): void {
+    this.#suggestions = controller;
+  }
 
   constructor(readonly actions: ToolbarActions, readonly features: { readonly ai: boolean; readonly modules: boolean } = { ai: false, modules: false }) {
     this.back.addEventListener("click", actions.onBack);
@@ -56,15 +77,31 @@ export class Toolbar {
     this.omnibox.spellcheck = false;
     this.omnibox.placeholder = "Pesquise ou digite um endereço";
     // Voltar ao texto idêntico ao da aba não é edição: não há divergência a proteger.
-    this.omnibox.addEventListener("input", () => { this.#addressEdited = this.omnibox.value !== this.#addressSynced; });
+    this.omnibox.addEventListener("input", () => {
+      this.#addressEdited = this.omnibox.value !== this.#addressSynced;
+      this.actions.onOmniboxInput?.(this.omnibox.value);
+    });
     this.omnibox.addEventListener("keydown", event => {
       if (event.isComposing) return;
-      // Esc desiste do rascunho e devolve a barra à aba, sem precisar navegar.
-      if (event.key === "Escape") { event.preventDefault(); this.#revertAddress(); return; }
+      const sug = this.#suggestions;
+      // Setas entram na lista de sugestões, sem tocar no texto digitado.
+      if (sug?.isOpen() && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault(); sug.move(event.key === "ArrowDown" ? 1 : -1); return;
+      }
+      // Esc: primeiro fecha as sugestões; só depois desiste do rascunho.
+      if (event.key === "Escape") {
+        if (sug?.isOpen()) { event.preventDefault(); sug.close(); return; }
+        event.preventDefault(); this.#revertAddress(); return;
+      }
       if (event.key !== "Enter") return;
       event.preventDefault();
+      // Uma sugestão destacada vence; sem destaque, navega o que foi digitado.
+      if (sug?.activate()) return;
       this.#submitAddress();
     });
+    // Perder o foco fecha a lista; o clique numa sugestão usa mousedown com
+    // preventDefault, então não dispara este blur.
+    this.omnibox.addEventListener("blur", () => this.#suggestions?.close());
     const go = button("moon-go-button", "Abrir endereço", "chevron");
     go.addEventListener("click", () => this.#submitAddress());
     this.address.append(this.securityPill, this.omnibox, go);
@@ -100,6 +137,7 @@ export class Toolbar {
    */
   #submitAddress(): void {
     this.#addressEdited = false;
+    this.#suggestions?.close();
     this.actions.onNavigate(this.omnibox.value);
   }
 
