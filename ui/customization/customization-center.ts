@@ -25,6 +25,7 @@ import type { WallpaperLibraryItem, WallpaperLibrarySummary, WallpaperLibraryUpd
 import { applyHomePreset } from "./home-presets.js";
 import { buildThemeCatalog, type ThemeCatalogEntry } from "./theme-catalog.js";
 import { extractPalette } from "./palette-extractor.js";
+import { ensureReadablePalette } from "../../packages/theme/readable-palette.js";
 
 export interface CustomizationCenterOptions {
   readonly store: CustomizationStore;
@@ -512,9 +513,9 @@ export class CustomizationCenter {
       const source = URL.createObjectURL(file); const image = new Image();
       image.addEventListener("load", () => {
         try {
-          const scale = Math.min(1, 64 / Math.max(image.naturalWidth, image.naturalHeight)); const canvas = document.createElement("canvas"); canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale)); const context = canvas.getContext("2d", { willReadFrequently: true }); if (!context) throw new Error("Canvas indisponível para extrair a paleta."); context.drawImage(image, 0, 0, canvas.width, canvas.height); const palette = extractPalette(context.getImageData(0, 0, canvas.width, canvas.height));
+          const scale = Math.min(1, 64 / Math.max(image.naturalWidth, image.naturalHeight)); const canvas = document.createElement("canvas"); canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale)); const context = canvas.getContext("2d", { willReadFrequently: true }); if (!context) throw new Error("Canvas indisponível para extrair a paleta."); context.drawImage(image, 0, 0, canvas.width, canvas.height); const extracted = extractPalette(context.getImageData(0, 0, canvas.width, canvas.height)); const readable = ensureReadablePalette(extracted.colors); const palette = { colors: readable.colors, regions: { ...extracted.regions, selection: readable.colors.accent } };
           const accepted = this.options.store.update(next => { const colors = next.appearance.colors as Mutable<typeof next.appearance.colors>; const regions = next.appearance.regions as Mutable<typeof next.appearance.regions>; colors.accent = palette.colors.accent; regions.selection = palette.regions.selection; if (this.#paletteMode === "chrome" || this.#paletteMode === "full") { Object.assign(regions, { toolbar: palette.regions.toolbar, tabs: palette.regions.tabs, sidebar: palette.regions.sidebar }); Object.assign(colors, { surface: palette.colors.surface, elevated: palette.colors.elevated, border: palette.colors.border }); } if (this.#paletteMode === "full") { Object.assign(colors, palette.colors); Object.assign(regions, palette.regions); } });
-          this.#result(accepted); if (accepted) { this.#say("Sugestão local aplicada somente ao preview. Edite qualquer cor para congelá-la ou cancele para restaurar."); this.#render(); }
+          this.#result(accepted); if (accepted) { this.#say(`Sugestão local aplicada somente ao preview (texto garantido a ${readable.report.textRatio.toFixed(1)}:1).${readable.report.ok ? "" : " " + readable.report.warnings.join(" ")} Edite qualquer cor para congelá-la ou cancele para restaurar.`); this.#render(); }
         } catch (error) { this.#error(error); } finally { URL.revokeObjectURL(source); }
       });
       image.addEventListener("error", () => { URL.revokeObjectURL(source); this.#error("Não foi possível decodificar a imagem local."); }); image.src = source;
