@@ -1,4 +1,5 @@
 import type { CustomizationConfig, ThemeMode } from "./customization-schema.js";
+import { resolveScheme } from "../../packages/theme/scheme.js";
 
 export class CustomizationApplier {
   #media: MediaQueryList | undefined;
@@ -69,10 +70,15 @@ export class CustomizationApplier {
   dispose(): void { if (this.#media && this.#listener) this.#media.removeEventListener("change", this.#listener); }
 
   #resolveMode(mode: ThemeMode, lightAt: string, darkAt: string): "light" | "dark" {
-    if (mode === "light" || mode === "dark") return mode;
-    if (mode === "system") return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-    const now = new Date(); const minutes = now.getHours() * 60 + now.getMinutes(); const [lh, lm] = lightAt.split(":").map(Number); const [dh, dm] = darkAt.split(":").map(Number); const light = lh! * 60 + lm!; const dark = dh! * 60 + dm!;
-    return light < dark ? (minutes >= light && minutes < dark ? "light" : "dark") : (minutes >= light || minutes < dark ? "light" : "dark");
+    // A lógica (inclusive a janela que atravessa a meia-noite) vive em
+    // packages/theme/scheme.ts, testada à parte; aqui só entram os valores do
+    // ambiente (sistema e relógio).
+    const now = new Date();
+    return resolveScheme({
+      mode, lightAt, darkAt,
+      prefersLight: matchMedia("(prefers-color-scheme: light)").matches,
+      nowMinutes: now.getHours() * 60 + now.getMinutes()
+    });
   }
 
   #watchSystem(mode: ThemeMode): void {
