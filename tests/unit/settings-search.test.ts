@@ -15,3 +15,26 @@ it("finds the default browser setting by the words a person would type", () => {
     expect(achados.find(item => item.id === "default-browser")?.section).toBe("system");
   }
 });
+
+it("finds settings by Portuguese intent synonyms, not just the exact name", () => {
+  // O ponto do 6.2: quem nao sabe o nome da configuracao ainda a encontra.
+  const acha = (q: string, id: string) => expect(searchSettings(q).map(s => s.id), q).toContain(id);
+  acha("noturno", "theme-mode");        // nao estava nas keywords
+  acha("anuncios", "privacy-controls"); // adblock/propaganda -> rastreadores
+  acha("propaganda", "privacy-controls");
+  acha("camera", "privacy-controls");   // permissoes
+  acha("microfone", "privacy-controls");
+  acha("buscador", "search-engine");
+  acha("fundo", "wallpaper");
+});
+
+it("does not invent results for a synonym that leads nowhere", () => {
+  // termo desconhecido nao casa nada
+  expect(searchSettings("xyzinexistente")).toEqual([]);
+});
+
+it("keeps requiring every term, even with synonyms", () => {
+  // "noturno gelatina": noturno->escuro casa theme-mode, mas gelatina nao casa
+  // nada, entao o conjunto e vazio.
+  expect(searchSettings("noturno gelatina")).toEqual([]);
+});
