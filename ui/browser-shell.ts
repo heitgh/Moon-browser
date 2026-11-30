@@ -62,6 +62,7 @@ import { FocusPanel } from "./focus/focus-panel.js";
 import { CommandCenter, type CommandCenterItem } from "./command-center/command-center.js";
 import { MoonNotesPanel } from "./notes/moon-notes-panel.js";
 import { ProfileSecurityPanel } from "./security/profile-security-panel.js";
+import { SHORTCUTS, findShortcut, type Shortcut as KeyboardShortcut } from "../packages/shortcuts/keyboard-shortcuts.js";
 
 const AI_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "ai");
 const MODULES_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "extensions") || featureEnabled(DEFAULT_FEATURE_FLAGS, "plugins");
@@ -70,6 +71,8 @@ const FIND_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "find-in-page");
 class BrowserShell {
   readonly #bridge = moonBrowserBridge();
   #resourcesPanel: ResourcesPanel | undefined;
+  /** Abas fechadas nesta janela, para o Ctrl+Shift+T. Só em memória. */
+  readonly #closedTabs: { readonly url: string; readonly workspaceId: string }[] = [];
   #profileSecurityPanel: ProfileSecurityPanel | undefined;
   readonly #customization = CustomizationStore.load();
   readonly #customizationApplier = new CustomizationApplier();
@@ -201,6 +204,12 @@ class BrowserShell {
     if (this.#customization.loadResult.message) this.#flash(this.#customization.loadResult.message);
     if (!this.#bridge) { this.#status.textContent = "Prévia da interface — use npm run dev:desktop para navegar."; return; }
     this.#bridge.onResourcesOpen?.(() => { if (this.#openDrawer !== "resources") this.#toggleDrawer("resources"); });
+    // Atalho pressionado com o foco na página: o processo principal reconhece e
+    // repassa, porque o keydown da shell não vê teclas da WebContentsView.
+    this.#bridge.onShortcut?.(payload => {
+      const shortcut = SHORTCUTS.find(item => item.id === payload.id && item.argument === payload.argument);
+      if (shortcut) this.#runShortcut(shortcut);
+    });
     this.#bridge.onWorkspaceDeleting?.(({ source, target }) => { this.#workspaceDeleting = true; if (this.#workspaceId === source) this.#workspaceId = target; });
     this.#bridge.onWorkspaceChanged?.(() => { this.#workspaceDeleting = false; void this.#reloadProfileData(); });
     this.#bridge.onTabUpdated(update => this.#applyUpdate(update));
@@ -344,7 +353,16 @@ class BrowserShell {
   async #createTab(url?: string): Promise<void> { if (!this.#bridge) return; try { const tab = await this.#bridge.createTab(url, this.#workspaceId); this.#tabs.set(tab.id, tab); this.#activeTabId = tab.id; this.#render(); } catch (error) { this.#showError(error); } }
   async #activate(tabId: string): Promise<void> { if (!this.#bridge || !this.#tabs.has(tabId)) return; if (tabId !== this.#activeTabId) this.#findBar.close(); if (tabId !== this.#activeTabId && this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); this.#activeTabId = tabId; for (const [id, tab] of this.#tabs) this.#tabs.set(id, { ...tab, active: id === tabId }); this.#render(); try { await this.#bridge.activateTab(tabId); } catch (error) { this.#showError(error); } }
   async #close(tabId: string): Promise<void> { if (!this.#bridge) return; try { await this.#bridge.closeTab(tabId); } catch (error) { this.#showError(error); } }
-  async #handleClosed(tabId: string): Promise<void> { this.#tabs.delete(tabId); this.#navigation.delete(tabId); this.#favicons.delete(tabId); this.#pendingFavicons.delete(tabId); const tabs = this.#workspaceTabs(); const active = tabs.find(tab => tab.active) ?? tabs.at(-1); this.#activeTabId = active?.id; if (!active && !this.#workspaceDeleting) await this.#createTab(); else if (active) await this.#activate(active.id); this.#renderDrawer(); }
+  async #handleClosed(tabId: string): Promise<void> {
+    // Guardar antes de apagar, para o Ctrl+Shift+T. Fora: a aba nova em branco
+    // (reabrir não devolve nada) e a exclusão de uma área inteira, que jogaria
+    // dezenas de abas na pilha de uma vez.
+    const fechada = this.#tabs.get(tabId);
+    if (fechada && !this.#workspaceDeleting && this.#isWeb(fechada.url)) {
+      this.#closedTabs.push({ url: fechada.url, workspaceId: fechada.workspaceId ?? this.#workspaceId });
+      if (this.#closedTabs.length > 25) this.#closedTabs.shift();
+    }
+    this.#tabs.delete(tabId); this.#navigation.delete(tabId); this.#favicons.delete(tabId); this.#pendingFavicons.delete(tabId); const tabs = this.#workspaceTabs(); const active = tabs.find(tab => tab.active) ?? tabs.at(-1); this.#activeTabId = active?.id; if (!active && !this.#workspaceDeleting) await this.#createTab(); else if (active) await this.#activate(active.id); this.#renderDrawer(); }
   async #showHome(): Promise<void> { this.#closeDrawer(); if (!this.#bridge) return; if (this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); if (!this.#activeTabId) return this.#createTab(); try { await this.#bridge.showHome(this.#activeTabId); } catch (error) { this.#showError(error); } }
   async #navigate(value: string, bypassFocus = false): Promise<void> { if (!this.#bridge || !value.trim()) return; const url = this.#resolveInput(value); if (url === "moon://newtab") return this.#showHome(); if (!bypassFocus && this.#focus && !this.#focus.isAllowed(url, this.#workspaceId)) { this.#focus.interrupt(); this.#pendingFocusNavigation = url; this.#toggleDrawer("focus"); return; } this.#pendingFocusNavigation = undefined; this.#closeDrawer(); if (this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); if (!this.#activeTabId) return this.#createTab(url); this.#status.textContent = ""; try { const internal = normalizeMoonInternalUrl(url); if (internal) await this.#bridge.showInternalPage(this.#activeTabId, internal); else await this.#bridge.navigate(this.#activeTabId, url); } catch (error) { this.#showError(error); } }
   #resolveInput(value: string): string {
@@ -942,23 +960,97 @@ class BrowserShell {
   #bindShortcuts(): void {
     window.addEventListener("keydown", event => {
       if (event.defaultPrevented || this.#onboarding) return;
-      const mod = event.ctrlKey || event.metaKey; const key = event.key.toLowerCase();
-      if (event.key === "Escape") { if (this.#findBar.isOpen) this.#findBar.close(); else if (this.#settingsCenter) void this.#settingsCenter.cancel(); else if (this.#focus?.active) this.#focus.end(); else this.#closeDrawer(); }
-      else if (mod && event.key === ",") { event.preventDefault(); void this.#openSettings(); }
-      else if (mod && event.shiftKey && key === "z") { event.preventDefault(); if (this.#focus?.active) this.#focus.end(); else this.#toggleDrawer("focus"); }
-      else if (mod && event.shiftKey && key === "p") { event.preventDefault(); void this.#openCommandCenter(); }
-      else if (mod && key === "tab") { event.preventDefault(); void this.#cycleTab(event.shiftKey ? -1 : 1); }
-      else if (mod && event.shiftKey && key === "e") { event.preventDefault(); if (this.#openDrawer !== "resources") this.#toggleDrawer("resources"); }
-      else if (mod && event.shiftKey && key === "w") { event.preventDefault(); this.#toggleDrawer("workspaces"); }
-      else if (mod && event.shiftKey && key === "n") { event.preventDefault(); void this.#bridge?.createPrivateWindow(); }
-      else if (mod && key === "f" && FIND_ENABLED) { if (!this.#activeWebSurface()) return; event.preventDefault(); this.#findBar.open(); }
-      else if (mod && key === "l") { event.preventDefault(); this.#toolbar.focusOmnibox(); }
-      else if (mod && key === "k") { event.preventDefault(); this.#homeView.focusSearch(); }
-      else if (mod && key === "t") { event.preventDefault(); void this.#createTab(); }
-      else if (mod && key === "w" && this.#activeTabId) { event.preventDefault(); void this.#close(this.#activeTabId); }
-      else if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); void this.#command("back"); }
-      else if (event.altKey && event.key === "ArrowRight") { event.preventDefault(); void this.#command("forward"); }
+      const shortcut = findShortcut(event);
+      if (!shortcut) return;
+      // Segurar a tecla só repete onde faz sentido. Sem isto, segurar Ctrl+W
+      // fecha todas as abas e segurar Ctrl+D grava o favorito dezenas de vezes
+      // por segundo.
+      if (event.repeat && !shortcut.repeatable) { event.preventDefault(); return; }
+      // O tratador diz se agiu. Só então o evento é consumido: um atalho que
+      // não se aplica ao contexto (Ctrl+F fora de página web, Ctrl+W sem aba)
+      // tem de deixar a tecla seguir seu caminho normal.
+      if (this.#runShortcut(shortcut)) event.preventDefault();
     });
+  }
+
+  #runShortcut(shortcut: KeyboardShortcut): boolean {
+    switch (shortcut.id) {
+      case "escape": {
+        if (this.#findBar.isOpen) this.#findBar.close();
+        else if (this.#settingsCenter) void this.#settingsCenter.cancel();
+        else if (this.#focus?.active) this.#focus.end();
+        else if (this.#openDrawer) this.#closeDrawer();
+        else if (this.#activeTabId && this.#tabs.get(this.#activeTabId)?.loading) void this.#bridge?.stop(this.#activeTabId);
+        else this.#closeDrawer();
+        return false; // Esc nunca consome: a página também pode querer saber
+      }
+      case "tab.new": void this.#createTab(); return true;
+      case "tab.close": if (!this.#activeTabId) return false; void this.#close(this.#activeTabId); return true;
+      case "tab.reopen": void this.#reopenClosedTab(); return true;
+      case "tab.next": void this.#cycleTab(1); return true;
+      case "tab.previous": void this.#cycleTab(-1); return true;
+      case "tab.byIndex": {
+        const target = this.#workspaceTabs()[(shortcut.argument ?? 1) - 1];
+        if (!target) return false;
+        void this.#activate(target.id); return true;
+      }
+      case "tab.last": {
+        const target = this.#workspaceTabs().at(-1);
+        if (!target) return false;
+        void this.#activate(target.id); return true;
+      }
+      case "page.reload": void this.#reloadActive(false); return true;
+      case "page.reloadBypass": void this.#reloadActive(true); return true;
+      case "page.back": void this.#command("back"); return true;
+      case "page.forward": void this.#command("forward"); return true;
+      case "page.home": void this.#showHome(); return true;
+      case "omnibox.focus": this.#toolbar.focusOmnibox(); return true;
+      case "home.search": this.#homeView.focusSearch(); return true;
+      case "find.open":
+        if (!FIND_ENABLED || !this.#activeWebSurface()) return false;
+        this.#findBar.open(); return true;
+      case "bookmark.toggle": void this.#toggleBookmark(); return true;
+      case "drawer.bookmarks": this.#toggleDrawer("bookmarks"); return true;
+      case "drawer.downloads": this.#toggleDrawer("downloads"); return true;
+      case "drawer.history": this.#toggleDrawer("history"); return true;
+      case "drawer.workspaces": this.#toggleDrawer("workspaces"); return true;
+      case "drawer.resources": if (this.#openDrawer !== "resources") this.#toggleDrawer("resources"); return true;
+      case "drawer.focus":
+        if (this.#focus?.active) this.#focus.end(); else this.#toggleDrawer("focus");
+        return true;
+      case "window.private": void this.#bridge?.createPrivateWindow(); return true;
+      case "settings.open": void this.#openSettings(); return true;
+      case "commandCenter.open": void this.#openCommandCenter(); return true;
+    }
+  }
+
+  async #reloadActive(bypassCache: boolean): Promise<void> {
+    if (!this.#bridge || !this.#activeTabId) return;
+    try { await this.#bridge.reload(this.#activeTabId, bypassCache); } catch (error) { this.#showError(error); }
+  }
+
+  /**
+   * Reabre a última aba fechada (Ctrl+Shift+T). A pilha vive só nesta janela e
+   * só na memória: em janela anônima, fechar a janela leva o histórico embora.
+   *
+   * Reabrir é navegar, então passa pelos mesmos dois cuidados do `#navigate`:
+   * a sessão de Foco pode barrar o endereço, e a aba volta para a **área de
+   * onde saiu**, não para a que estiver aberta agora.
+   */
+  async #reopenClosedTab(): Promise<void> {
+    const fechada = this.#closedTabs.at(-1);
+    if (!fechada) { this.#flash("Nenhuma aba fechada para reabrir."); return; }
+    if (this.#focus && !this.#focus.isAllowed(fechada.url, fechada.workspaceId)) {
+      this.#focus.interrupt();
+      this.#pendingFocusNavigation = fechada.url;
+      this.#toggleDrawer("focus");
+      return;
+    }
+    if (fechada.workspaceId !== this.#workspaceId) await this.#switchWorkspace(fechada.workspaceId);
+    // Só tira da pilha depois de reabrir: se falhar, a URL não se perde.
+    await this.#createTab(fechada.url);
+    const indice = this.#closedTabs.lastIndexOf(fechada);
+    if (indice >= 0) this.#closedTabs.splice(indice, 1);
   }
   async #cycleTab(direction: -1 | 1): Promise<void> { const tabs = this.#workspaceTabs(); if (tabs.length < 2) return; const current = tabs.findIndex(tab => tab.id === this.#activeTabId); const target = tabs[(Math.max(0, current) + direction + tabs.length) % tabs.length]; if (target) await this.#activate(target.id); }
   #isWeb(url: string): boolean { return url.startsWith("https://") || url.startsWith("http://"); }

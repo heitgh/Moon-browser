@@ -65,6 +65,8 @@ export interface MoonBrowserBridge {
   cancelResourceTask?(): Promise<boolean>;
   getResourceSnapshot?(): Promise<import("../../packages/ipc/resource-contract.js").ResourceSnapshot>;
   onResourcesOpen?(listener: () => void): () => void;
+  /** Atalho reconhecido com o foco na página e repassado pelo processo principal. */
+  onShortcut?(listener: (payload: { readonly id: string; readonly argument?: number }) => void): () => void;
   windowAction?(action: "minimize" | "maximize" | "close"): Promise<void>;
   captureResearch?(workspaceId: string, tabIds: string[]): Promise<ResearchSource[]>;
   loadResearchMemory?(workspaceId: string): Promise<ResearchMemory>;

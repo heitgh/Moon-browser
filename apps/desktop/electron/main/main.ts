@@ -304,12 +304,26 @@ app.whenReady().then(async () => {
   accessController.service.onLock(profileId => consent.cancelProfile(profileId));
   resourcePolicy = new ResourcePolicyController(new TabLifecycleService(browser, application), resourceMonitor, windows, profiles, accessController.service);
   registerResourcePolicyIpc(ipc, windows, resourcePolicy);
-  installApplicationMenu(() => { void createMainWindow(true, defaultProfileId); }, (window, action) => {
-    const id = windows.idForWebContents(window.webContents); if (id) browser.zoomActivePage(id, action);
-  }, window => {
+  // Perfil da janela de origem, nunca o padrão: abrir o perfil padrão a partir
+  // de uma janela de convidado ou de outro perfil vazaria o isolamento.
+  const profileOf = (window: Electron.BrowserWindow): string => {
     const id = windows.idForWebContents(window.webContents);
-    if (!id || accessController!.service.status(windows.profileId(id)).locked) return;
-    window.webContents.send("resources:open");
+    return id ? windows.profileId(id) : defaultProfileId;
+  };
+  installApplicationMenu({
+    onNewWindow: window => { void createMainWindow(false, profileOf(window)); },
+    onNewPrivateWindow: window => { void createMainWindow(true, profileOf(window)); },
+    onPageZoom: (window, action) => {
+      const id = windows.idForWebContents(window.webContents); if (id) browser.zoomActivePage(id, action);
+    },
+    onReloadPage: (window, bypassCache) => {
+      const id = windows.idForWebContents(window.webContents); if (id) void browser.reloadActivePage(id, bypassCache);
+    },
+    onResources: window => {
+      const id = windows.idForWebContents(window.webContents);
+      if (!id || accessController!.service.status(windows.profileId(id)).locked) return;
+      window.webContents.send("resources:open");
+    }
   });
   ipcMain.on("browser:ui-wheel", (event, direction: unknown) => {
     if (direction !== "in" && direction !== "out") return;

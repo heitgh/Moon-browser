@@ -19,6 +19,7 @@ import type { ElectronDownloadManager } from "../services/download-manager.js";
 import { app, type Session, type WebContents } from "electron";
 import { join } from "node:path";
 import { changeInterfaceZoom, installInterfaceWheel, installZoomShortcuts, type ZoomAction } from "../main/interface-zoom.js";
+import { forwardPageShortcuts } from "../main/page-shortcuts.js";
 import { openElectronContextMenu } from "./context-menu.js";
 import { isMoonSettingsUrl, MoonInternalHistory, normalizeMoonInternalUrl } from "../../../../packages/navigation/internal-routes.js";
 import type { SessionRequestPipeline } from "../security/session-request-pipeline.js";
@@ -172,6 +173,19 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
     const id = this.windows.idForWebContents(contents); if (id) return id;
     for (const [tabId, surface] of this.#surfaces) if (surface.view.webContents.id === contents.id) return this.#tabWindows.get(tabId);
     return undefined;
+  }
+
+  /**
+   * Recarrega a **página** da aba ativa da janela.
+   *
+   * O menu usava `role: "reload"`, que recarrega o `webContents` da janela — e
+   * neste desenho esse é a shell do Moon, não a `WebContentsView` do site.
+   * Ctrl+R jogaria fora o estado da interface em vez de recarregar a página.
+   */
+  async reloadActivePage(windowId: string, bypassCache: boolean): Promise<void> {
+    const id = this.#activeTabs.get(windowId);
+    if (!id || this.#homeTabs.has(id)) return;
+    await this.reload(id, bypassCache);
   }
 
   zoomActivePage(windowId: string, action: ZoomAction): void {
@@ -636,6 +650,7 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
   ): void {
     const contents = surface.view.webContents;
     installZoomShortcuts(contents, action => changeInterfaceZoom(contents, action));
+    forwardPageShortcuts(contents, () => this.windows.get(windowId)?.webContents, () => this.#activeTabs.get(windowId) === id);
     installInterfaceWheel(contents, this.windows.require(windowId).webContents);
 
     this.#installWindowOpenHandler(id, windowId, contents);
