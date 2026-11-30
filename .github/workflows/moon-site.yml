@@ -1,0 +1,38 @@
+name: Moon Browser site
+
+on:
+  push:
+    paths:
+      - "site/**"
+      - ".github/workflows/moon-site.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/workflows/moon-site.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moon-site-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run build
