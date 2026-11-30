@@ -20,6 +20,11 @@ export function fakeContents() {
     close: vi.fn(),
     findInPage: vi.fn(() => 1),
     stopFindInPage: vi.fn(),
+    // Assinatura do Electron: print(options, callback(success, reason)). O
+    // dublê padrão "imprime" com sucesso; testes que querem cancelamento ou
+    // falha substituem com vi.fn. Sem isto, atribuir `contents.print` no teste
+    // era erro de tipo que só um typecheck sem cache incremental revela.
+    print: vi.fn((_options: unknown, callback?: (success: boolean, reason?: string) => void) => callback?.(true)),
     session: {
       getUserAgent: () => "Mozilla/5.0 Electron/45.4.1 MoonBrowser/0.6.0",
       setUserAgent: vi.fn(),

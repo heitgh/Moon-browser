@@ -31,7 +31,7 @@ async function harness() {
 it("prints the page with its backgrounds, so the paper matches the screen", async () => {
   const { manager, contents, tab } = await harness();
   await manager.navigate(tab.id, "https://example.com/");
-  contents.print = vi.fn((_options: unknown, callback: (ok: boolean, reason?: string) => void) => callback(true));
+  contents.print = vi.fn((_options: unknown, callback?: (ok: boolean, reason?: string) => void) => callback?.(true));
 
   await expect(manager.printTab(tab.id)).resolves.toBe(true);
 
@@ -54,7 +54,7 @@ it("does not treat a cancelled dialog as an error", async () => {
   const erro = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const { manager, contents, tab } = await harness();
   await manager.navigate(tab.id, "https://example.com/");
-  contents.print = vi.fn((_options: unknown, callback: (ok: boolean, reason?: string) => void) => callback(false, "cancelled"));
+  contents.print = vi.fn((_options: unknown, callback?: (ok: boolean, reason?: string) => void) => callback?.(false, "cancelled"));
 
   await expect(manager.printTab(tab.id)).resolves.toBe(false);
 
@@ -66,7 +66,7 @@ it("reports a real printing failure", async () => {
   const erro = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const { manager, contents, tab } = await harness();
   await manager.navigate(tab.id, "https://example.com/");
-  contents.print = vi.fn((_options: unknown, callback: (ok: boolean, reason?: string) => void) => callback(false, "Nenhuma impressora encontrada"));
+  contents.print = vi.fn((_options: unknown, callback?: (ok: boolean, reason?: string) => void) => callback?.(false, "Nenhuma impressora encontrada"));
 
   await expect(manager.printTab(tab.id)).resolves.toBe(false);
 
