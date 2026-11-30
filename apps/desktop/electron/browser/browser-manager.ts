@@ -188,6 +188,28 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
     await this.reload(id, bypassCache);
   }
 
+  /**
+   * Imprime a **página** da aba (B5).
+   *
+   * Imprimir já existia, mas só pelo menu de contexto: não havia Ctrl+P nem
+   * caminho a partir da interface. Quem imprime é a página, não a shell do
+   * Moon, e a Home não tem o que imprimir.
+   *
+   * O diálogo é nativo: a promessa resolve quando o usuário decide. Cancelar
+   * **não** é falha, então só erro de verdade vai para o log.
+   */
+  async printTab(id: string): Promise<boolean> {
+    if (this.#homeTabs.has(id)) return false;
+    const contents = this.#surfaces.get(id)?.view.webContents;
+    if (!contents || contents.isDestroyed()) return false;
+    return new Promise<boolean>(resolve => {
+      contents.print({ printBackground: true }, (success, reason) => {
+        if (!success && reason && reason !== "cancelled") console.error("Moon print failed", reason);
+        resolve(success);
+      });
+    });
+  }
+
   zoomActivePage(windowId: string, action: ZoomAction): void {
     const id = this.#activeTabs.get(windowId); if (!id || this.#homeTabs.has(id)) return;
     const contents = this.#surfaces.get(id)?.view.webContents; if (contents) changeInterfaceZoom(contents, action);

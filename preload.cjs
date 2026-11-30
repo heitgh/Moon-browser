@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld("moonBrowser", Object.freeze({
   back: tabId => invoke("browser:back", { tabId }),
   forward: tabId => invoke("browser:forward", { tabId }),
   reload: (tabId, bypassCache = false) => invoke("browser:reload", { tabId, bypassCache }),
+  printTab: tabId => invoke("browser:print", { tabId }),
   stop: tabId => invoke("browser:stop", { tabId }),
   setBounds: bounds => invoke("browser:set-bounds", bounds),
   setContentVisible: visible => invoke("browser:set-content-visible", { visible }),

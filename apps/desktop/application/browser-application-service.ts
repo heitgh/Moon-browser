@@ -104,6 +104,7 @@ export class BrowserApplicationService {
   goBack(tabId: string): Promise<void> { return this.browser.goBack(tabId); }
   goForward(tabId: string): Promise<void> { return this.browser.goForward(tabId); }
   reload(tabId: string, bypassCache?: boolean): Promise<void> { return this.browser.reload(tabId, bypassCache); }
+  printTab(tabId: string): Promise<boolean> { return this.browser.printTab(tabId); }
   stopLoading(tabId: string): Promise<void> { return this.browser.stopLoading(tabId); }
   setBounds(windowId: string, bounds: Electron.Rectangle): void { this.browser.setBounds(windowId, bounds); }
   setContentVisible(windowId: string, visible: boolean): void { this.browser.setContentVisible(windowId, visible); }
@@ -200,6 +201,7 @@ export interface BrowserApplicationApi {
   goBack(tabId: string): Promise<void>;
   goForward(tabId: string): Promise<void>;
   reload(tabId: string, bypassCache?: boolean): Promise<void>;
+  printTab(tabId: string): Promise<boolean>;
   stopLoading(tabId: string): Promise<void>;
   setBounds(windowId: string, bounds: Electron.Rectangle): void;
   setContentVisible(windowId: string, visible: boolean): void;

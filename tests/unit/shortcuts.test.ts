@@ -47,7 +47,9 @@ it("covers the standard shortcuts a browser is expected to have", () => {
     "tab.new": "t+ctrl", "tab.close": "w+ctrl", "tab.reopen": "t+ctrl+shift",
     "page.reload": "r+ctrl", "page.reloadBypass": "r+ctrl+shift",
     "omnibox.focus": "l+ctrl", "find.open": "f+ctrl",
-    "bookmark.toggle": "d+ctrl", "drawer.downloads": "j+ctrl", "drawer.history": "h+ctrl"
+    "bookmark.toggle": "d+ctrl", "drawer.downloads": "j+ctrl", "drawer.history": "h+ctrl",
+    // Ficou de fora do B2 por nao haver impressao no bridge; o B5 destravou.
+    "page.print": "p+ctrl"
   };
   for (const [acao, combinacao] of Object.entries(esperados)) {
     const [key, ...mods] = combinacao.split("+");

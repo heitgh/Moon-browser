@@ -1008,6 +1008,13 @@ class BrowserShell {
       case "page.back": void this.#command("back"); return true;
       case "page.forward": void this.#command("forward"); return true;
       case "page.home": void this.#showHome(); return true;
+      case "page.print": {
+        // Sem aba web nao ha o que imprimir; devolver false deixa a tecla
+        // seguir, em vez de o Moon engolir o Ctrl+P e nao fazer nada.
+        if (!this.#activeTabId || !this.#activeWebSurface() || !this.#bridge?.printTab) return false;
+        void this.#bridge.printTab(this.#activeTabId).catch(error => this.#showError(error));
+        return true;
+      }
       case "omnibox.focus": this.#toolbar.focusOmnibox(); return true;
       case "home.search": this.#homeView.focusSearch(); return true;
       case "find.open":

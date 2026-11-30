@@ -69,6 +69,9 @@ export function registerBrowserIpc(
   router.register("browser:forward", (event, payload: TabPayload) => browser.goForward(ownedTab(event, payload)));
   router.register("browser:reload", (event, payload: TabPayload & { readonly bypassCache?: boolean }) =>
     browser.reload(ownedTab(event, payload), payload.bypassCache === true));
+  // `ownedTab` garante que a aba e da janela que pediu: imprimir a aba de outra
+  // janela seria vazar conteudo entre perfis.
+  router.register("browser:print", (event, payload: TabPayload) => browser.printTab(ownedTab(event, payload)));
   router.register("browser:stop", (event, payload: TabPayload) => browser.stopLoading(ownedTab(event, payload)));
   router.register("browser:set-bounds", (event, payload: BoundsPayload) => {
     if (!payload || ![payload.x, payload.y, payload.width, payload.height].every(Number.isFinite)) {

@@ -36,7 +36,7 @@ export interface KeyChord {
 export type ShortcutId =
   | "tab.new" | "tab.close" | "tab.reopen" | "tab.next" | "tab.previous"
   | "tab.byIndex" | "tab.last"
-  | "page.reload" | "page.reloadBypass" | "page.back" | "page.forward" | "page.home"
+  | "page.reload" | "page.reloadBypass" | "page.print" | "page.back" | "page.forward" | "page.home"
   | "omnibox.focus" | "home.search" | "find.open"
   | "bookmark.toggle"
   | "drawer.downloads" | "drawer.history" | "drawer.bookmarks"
@@ -106,6 +106,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "page.back", combo: { alt: true, key: "arrowleft" }, keys: "Alt+←", label: "Voltar", category: "Navegação" , fromPage: true },
   { id: "page.forward", combo: { alt: true, key: "arrowright" }, keys: "Alt+→", label: "Avançar", category: "Navegação" , fromPage: true },
   { id: "page.home", combo: { alt: true, key: "home" }, keys: "Alt+Home", label: "Página inicial", category: "Navegação" , fromPage: true },
+  { id: "page.print", combo: { mod: true, key: "p" }, keys: "Ctrl+P", label: "Imprimir a página", category: "Navegação", fromPage: true },
 
   { id: "omnibox.focus", combo: { mod: true, key: "l" }, keys: "Ctrl+L", label: "Focar a barra de endereço", category: "Endereço e busca" , fromPage: true },
   { id: "home.search", combo: { mod: true, key: "k" }, keys: "Ctrl+K", label: "Buscar na página inicial", category: "Endereço e busca" },

@@ -102,6 +102,7 @@ export interface MoonBrowserBridge {
   back(tabId: string): Promise<void>;
   forward(tabId: string): Promise<void>;
   reload(tabId: string, bypassCache?: boolean): Promise<void>;
+  printTab?(tabId: string): Promise<boolean>;
   stop(tabId: string): Promise<void>;
   setBounds(bounds: { x: number; y: number; width: number; height: number }): Promise<void>;
   setContentVisible(visible: boolean): Promise<void>;
