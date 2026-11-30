@@ -61,7 +61,8 @@
     "extensions:package": "tsx scripts/extensions/package-extension.ts",
     "clean": "tsx scripts/development/clean.ts",
     "reset": "tsx scripts/development/reset.ts",
-    "prepare": "npm run typecheck"
+    "prepare": "npm run typecheck",
+    "scan:brand": "tsx scripts/development/scan-brand.ts"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.11.3",
