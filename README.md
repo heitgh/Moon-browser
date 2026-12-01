@@ -10,7 +10,7 @@
 [![Quality](https://github.com/heitgh/Moon-browser/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/heitgh/Moon-browser/actions/workflows/quality.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-7C3AED.svg)](LICENSE)
 [![Current prerelease](https://img.shields.io/badge/prerelease-v0.6.0--alpha.7-7C3AED.svg)](https://github.com/heitgh/Moon-browser/releases/tag/v0.6.0-alpha.7)
-[![Development version](https://img.shields.io/badge/main-0.6.0--alpha.8-9333EA.svg)](CHANGELOG.md)
+[![Development version](https://img.shields.io/badge/main-0.7.0--alpha.1--Nova-9333EA.svg)](CHANGELOG.md)
 
 [**Download**](#download) · [**Website**](https://moon-browser.vercel.app) · [**See the product**](#o-que-o-moon-propoe) · [**Contribute**](CONTRIBUTING.md) · [**Report a bug**](https://github.com/heitgh/Moon-browser/issues)
 

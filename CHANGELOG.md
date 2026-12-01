@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0-alpha.1 "Nova" — em desenvolvimento; não publicada
+
+### Novas capacidades
+
+- **Extensões Chrome nativas** — instale extensões Chrome desempacotadas; habilite/desabilite sem reiniciar; extensões habilitadas são restauradas automaticamente ao abrir o Moon.
+- **IA com Ollama bundled** — Ollama vem pré-configurado como provedor de IA local (sem chave, sem envio externo). Em Configurações → IA conecte Anthropic Claude, OpenAI ou qualquer API compatível com OpenAI. Features: resumo de página, busca semântica no histórico, assistente de escrita (melhorar/encurtar/expandir/traduzir/gramática), sugestões de leitura.
+- **Zen 2.0** — Modo Glance revela a UI ao mover o mouse para a borda superior ou esquerda; Painel Essentials oferece controles mínimos flutuantes durante o Zen; modo compacto reduz densidade sem ocultar a interface.
+- **Tab Stacks** — agrupe abas com nome; colapso/expansão por stack; mescla de dois stacks; dissolução com retorno das abas para a janela.
+- **Performance** — coldBoot -10% (1705 ms mediana de 5 vs 1900 ms baseline); RAM flat (+4–17 MiB em 30 abas).
+
+### Continuação das melhorias da alpha.8
+
 ## 0.6.0-alpha.8 — em desenvolvimento; não publicada
 
 - A barra de endereço agora sugere enquanto você digita: favoritos, histórico, uma busca no seu buscador e comandos do navegador (configurações, recursos, nova aba…), com as setas para escolher e Enter para abrir. A primeira linha é sempre a ação direta do que foi digitado — abrir, se parece um endereço; buscar, se é uma frase, e uma frase com espaço nunca vira navegação. As setas percorrem a lista sem mexer no que você escreveu, e Esc fecha. Em janela anônima o histórico não entra nas sugestões. Interruptor `omnibox-suggestions`, ligado por padrão.
