@@ -1,3 +1,4 @@
+import { shouldPauseAnimatedWallpaper } from "../../../packages/wallpaper/playback.js";
 import { builtinSiteIcon } from "../site-icons.js";
 import type {
   CustomizationConfig,
@@ -697,13 +698,14 @@ export class HomeView {
   #renderWallpaper(): void {
     const settings = this.#wallpaperSettings;
     if (!settings) return;
-    const paused =
-      settings.type === "animated" &&
-      (!settings.animate ||
-        !this.#hostVisible ||
-        document.hidden ||
-        this.#lowPower ||
-        this.#motionPreference?.matches === true);
+    const paused = shouldPauseAnimatedWallpaper({
+      type: settings.type,
+      animate: settings.animate,
+      hostVisible: this.#hostVisible,
+      documentHidden: document.hidden,
+      lowPower: this.#lowPower,
+      reducedMotion: this.#motionPreference?.matches === true
+    });
     const imageSource = paused
       ? settings.fallbackData
       : settings.type === "https"
