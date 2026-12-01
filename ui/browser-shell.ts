@@ -1064,9 +1064,13 @@ class BrowserShell {
       case "page.forward": void this.#command("forward"); return true;
       case "page.home": void this.#showHome(); return true;
       case "page.print": {
-        // Sem aba web nao ha o que imprimir; devolver false deixa a tecla
-        // seguir, em vez de o Moon engolir o Ctrl+P e nao fazer nada.
-        if (!this.#activeTabId || !this.#activeWebSurface() || !this.#bridge?.printTab) return false;
+        // Fora de uma página web (Home, moon://…) não há o que imprimir. Com o
+        // foco na shell o `return false` deixa a tecla seguir; mas com o foco na
+        // página o processo principal já consumiu o Ctrl+P (repasse), então um
+        // `return false` silencioso sumiria com a tecla. Dar um aviso curto, em
+        // vez de nada, cobre os dois caminhos.
+        if (!this.#activeTabId || !this.#bridge?.printTab) return false;
+        if (!this.#activeWebSurface()) { this.#flash("Nada para imprimir nesta página."); return true; }
         void this.#bridge.printTab(this.#activeTabId).catch(error => this.#showError(error));
         return true;
       }

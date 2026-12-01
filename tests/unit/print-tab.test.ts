@@ -79,3 +79,27 @@ it("answers false for a tab that does not exist", async () => {
 
   await expect(manager.printTab("aba-que-nao-existe")).resolves.toBe(false);
 });
+
+it("resolves false instead of hanging when the tab is destroyed mid-dialog", async () => {
+  // Fechar a aba/janela com o dialogo aberto podia deixar a promessa presa no
+  // renderer para sempre. `once("destroyed")` resolve false e libera.
+  const { manager, contents, tab } = await harness();
+  await manager.navigate(tab.id, "https://example.com/");
+  contents.print = vi.fn(); // nunca chama o callback
+  const pending = manager.printTab(tab.id);
+  contents.emit("destroyed");
+  await expect(pending).resolves.toBe(false);
+});
+
+it("does not open a second print dialog for a tab already printing", async () => {
+  const { manager, contents, tab } = await harness();
+  await manager.navigate(tab.id, "https://example.com/");
+  let chamadas = 0;
+  contents.print = vi.fn(() => { chamadas += 1; }); // deixa a 1a pendente
+  const first = manager.printTab(tab.id);
+  const second = await manager.printTab(tab.id); // reentrante
+  expect(second).toBe(false);
+  expect(chamadas).toBe(1);
+  contents.emit("destroyed"); // encerra a primeira
+  await first;
+});

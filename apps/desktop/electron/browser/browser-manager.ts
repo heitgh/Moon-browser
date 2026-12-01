@@ -64,6 +64,8 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
   readonly #tabs = new Map<string, BrowserTab>();
   readonly #tabWindows = new Map<string, string>();
   readonly #homeTabs = new Set<string>();
+  /** Abas com um diálogo de impressão em curso, para não abrir dois (B5). */
+  readonly #printing = new Set<string>();
   readonly #internalHistory = new Map<string, MoonInternalHistory>();
   readonly #activeTabs = new Map<string, string>();
   readonly #bounds = new Map<string, Electron.Rectangle>();
@@ -197,17 +199,31 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
    *
    * O diálogo é nativo: a promessa resolve quando o usuário decide. Cancelar
    * **não** é falha, então só erro de verdade vai para o log.
+   *
+   * Dois cuidados que a revisão pediu: se a aba/janela for fechada com o diálogo
+   * aberto, o callback do Electron pode nunca disparar — `once("destroyed")`
+   * resolve `false` e libera a promessa presa no renderer. E uma trava de
+   * reentrância impede dois diálogos para a mesma aba (Ctrl+P repetido, ou
+   * Ctrl+P junto do menu de contexto).
    */
   async printTab(id: string): Promise<boolean> {
-    if (this.#homeTabs.has(id)) return false;
+    if (this.#homeTabs.has(id) || this.#printing.has(id)) return false;
     const contents = this.#surfaces.get(id)?.view.webContents;
     if (!contents || contents.isDestroyed()) return false;
-    return new Promise<boolean>(resolve => {
-      contents.print({ printBackground: true }, (success, reason) => {
-        if (!success && reason && reason !== "cancelled") console.error("Moon print failed", reason);
-        resolve(success);
+    this.#printing.add(id);
+    try {
+      return await new Promise<boolean>(resolve => {
+        let done = false;
+        const finish = (value: boolean): void => { if (done) return; done = true; resolve(value); };
+        contents.once("destroyed", () => finish(false));
+        contents.print({ printBackground: true }, (success, reason) => {
+          if (!success && reason && reason !== "cancelled") console.error("Moon print failed", reason);
+          finish(success);
+        });
       });
-    });
+    } finally {
+      this.#printing.delete(id);
+    }
   }
 
   zoomActivePage(windowId: string, action: ZoomAction): void {
