@@ -110,7 +110,10 @@ Em uma janela normal, o botão de download na barra de abas abre o estado das at
 - Colapso/expansão por stack para liberar espaço na barra
 - Mescla de dois stacks, dissolução com retorno das abas para a janela
 
-### IA integrada *(experimental alpha.8 — requer chave Anthropic ou Ollama local)*
+### IA integrada *(experimental alpha.8)*
+
+O Moon vem com **Ollama pré-configurado** como provedor de IA local — sem chave de API, sem envio externo de dados. Em **Configurações → IA** é possível conectar provedores adicionais (Anthropic Claude, OpenAI, ou qualquer API compatível com OpenAI).
+
 | Feature | O que faz |
 |---|---|
 | **Resumo de página** | Resumo em até 3 parágrafos + pontos-chave + tempo de leitura estimado |
@@ -118,7 +121,13 @@ Em uma janela normal, o botão de download na barra de abas abre o estado das at
 | **Assistente de escrita** | Melhora, encurta, expande, corrige gramática ou traduz texto selecionado |
 | **Sugestões de leitura** | Recomenda leituras complementares baseadas na página atual e no histórico |
 
-Funciona com **Anthropic Claude** (via chave de API) ou com **Ollama** instalado localmente — sem envio de dados para servidores externos quando usar Ollama.
+Provedores suportados: **Ollama** (bundled, local), **Anthropic Claude** (chave de API), **OpenAI** (chave de API), **API compatível com OpenAI** (endpoint customizado).
+
+### Extensões *(alpha.8)*
+- Instale extensões Chrome/Chromium desempacotadas diretamente no Moon
+- Habilite e desabilite extensões em **Configurações → Extensões** sem reiniciar
+- Extensões habilitadas são restauradas automaticamente ao abrir o Moon
+- Permissões de extensão são auditadas e gerenciadas pelo Moon
 
 ---
 
@@ -137,9 +146,9 @@ O código em desenvolvimento inclui espera de gravações, checkpoint SQLite e r
 | Central de comandos e Foco/Zen | **Disponível** — Zen 2.0 com modo Glance e painel Essentials (alpha.8) |
 | Research local | **Experimental na alpha** |
 | Memory e sessões nomeadas | **Experimental na alpha** |
-| Extensões / plugins | **Fundação técnica; não liberado** |
+| Extensões / plugins | **Disponível na alpha.8** — instalar/habilitar/desabilitar extensões Chrome desempacotadas |
 | Sync e cofre | **Fundação técnica; produção bloqueada** |
-| IA generativa | **Experimental — resumo de página, busca semântica, assistente de escrita, sugestões de leitura (alpha.8)** |
+| IA generativa | **Disponível na alpha.8** — Ollama bundled (local); OpenAI e Anthropic via chave de API; 4 features: resumo, busca semântica, assistente de escrita, sugestões |
 | Extração de PDF | **Não disponível** |
 | Atualizador automático assinado | **Código preparado na alpha.8; release assinada não publicada** |
 | macOS / ARM / mobile | **Não homologados** |
