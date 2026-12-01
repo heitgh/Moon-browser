@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { AiRouter } from "../../packages/ai/ai-router.js";
 import { PageSummarizer } from "../../packages/ai/features/page-summarizer.js";
 import { SmartSearch } from "../../packages/ai/features/smart-search.js";
