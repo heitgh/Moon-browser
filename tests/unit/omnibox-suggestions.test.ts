@@ -115,3 +115,14 @@ it("always keeps the direct action even when matches fill the list", () => {
   const resultado = buildOmniboxSuggestions("moon", fontes({ history }));
   expect(resultado[0]!.kind).toBe("search"); // a acao direta e sempre a primeira
 });
+
+it("classifies edge cases of looksLikeUrl the way the review probed", () => {
+  // casos que o revisor levantou
+  expect(looksLikeUrl("a.b")).toBe(true);           // host.tld minimo
+  expect(looksLikeUrl("localhost")).toBe(true);
+  expect(looksLikeUrl("127.0.0.1:8080")).toBe(true);
+  expect(looksLikeUrl("http://x com espaço")).toBe(false); // espaco => busca
+  expect(looksLikeUrl("about:blank")).toBe(false);  // vira busca (nao é web)
+  expect(looksLikeUrl("foo bar")).toBe(false);
+  expect(looksLikeUrl("banana")).toBe(false);
+});

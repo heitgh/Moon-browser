@@ -65,15 +65,11 @@ function normalize(value: string): string {
  */
 export function looksLikeUrl(value: string): boolean {
   const v = value.trim();
-  if (!v || /\s/.test(v.replace(/^\S+:\/\/\S*$/, ""))) {
-    // Tem espaço fora de uma URL completa: é busca.
-    if (/\s/.test(v) && !/^\S+:\/\/\S+$/.test(v)) return false;
-  }
-  if (/^https?:\/\/\S+$/i.test(v)) return true;
-  if (/^moon:\/\//i.test(v)) return true;
+  if (!v || /\s/.test(v)) return false; // qualquer espaço: é busca ("receita de pão")
+  if (/^https?:\/\/\S+$/i.test(v)) return true;        // esquema web explícito
+  if (/^moon:\/\/\S*$/i.test(v)) return true;          // página interna
   if (/^localhost(:\d+)?(\/\S*)?$/i.test(v)) return true;
-  if (/\s/.test(v)) return false;
-  // host.tld, sem espaço, com ao menos um ponto e um rótulo de topo plausível.
+  // host.tld (ou IPv4), sem espaço, com ao menos um ponto.
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/\S*)?$/i.test(v);
 }
 

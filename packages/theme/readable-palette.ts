@@ -123,8 +123,11 @@ export function ensureReadablePalette(colors: ReadablePaletteColors): { colors: 
   if (mutedResult.adjusted) adjusted = true;
   if (!mutedResult.ok) { ok = false; warnings.push("Não foi possível garantir 3:1 para o texto secundário em todas as superfícies."); }
 
-  const accentResult = readableOn(colors.background, colors.accent, AA_LARGE);
-  if (accentResult.adjusted) { adjusted = true; warnings.push("O realce foi ajustado para se destacar do fundo."); }
+  // O realce aparece como seleção e como ícone ativo sobre fundo, surface e
+  // elevated — tem de se destacar de todas, não só do fundo extraído.
+  const accentResult = readableOnAll(surfaces, colors.accent, AA_LARGE);
+  if (accentResult.adjusted) { adjusted = true; warnings.push("O realce foi ajustado para se destacar das superfícies."); }
+  if (!accentResult.ok) { ok = false; warnings.push("Não foi possível garantir 3:1 para o realce em todas as superfícies."); }
 
   const result: ReadablePaletteColors = {
     ...colors,

@@ -67,3 +67,21 @@ it("finds multiple occurrences on the same line", () => {
   const hits = scanContent([f("x.md", "Vivaldi, Brave e Opera")]);
   expect(hits.map(h => h.label).sort()).toEqual(["brave", "opera", "vivaldi"]);
 });
+
+it("does not flag Portuguese words that merely start with 'Opera'", () => {
+  // Regressao alta: \b ASCII casava "Operação"/"Operações". Lookaround Unicode.
+  for (const texto of ["Operação concluída", "Operações de rede", "Operar o app", "cooperação"]) {
+    expect(scanContent([f("x.ts", texto)]).map(h => h.label), texto).not.toContain("opera");
+  }
+  // mas o navegador Opera, como palavra, ainda e pego
+  expect(scanContent([f("x.md", "o Opera faz isso")]).map(h => h.label)).toContain("opera");
+  expect(scanContent([f("x.md", "Vivaldi e Opera")]).map(h => h.label)).toContain("opera");
+});
+
+it("lets an explicit exception cover a brand in a filename", () => {
+  const allow = [{ pathIncludes: "fixtures/import", label: "vivaldi", reason: "fixture de importação" }];
+  const hits = scanFilenames(["tests/fixtures/import/vivaldi-profile.json", "assets/brave-logo.svg"], undefined, allow);
+  const byLabel = Object.fromEntries(hits.map(h => [h.label, h.allowed]));
+  expect(byLabel["vivaldi"]).toBe(true);  // coberto
+  expect(byLabel["brave"]).toBe(false);   // não coberto
+});

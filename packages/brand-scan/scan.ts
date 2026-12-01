@@ -52,8 +52,11 @@ export interface BrandHit {
 /** Marcas de concorrentes. Conservador: só nomes de produto inequívocos. */
 export const DEFAULT_BRAND_RULES: readonly BrandRule[] = [
   { label: "vivaldi", pattern: "vivaldi" },
-  { label: "brave", pattern: "brave" },
-  { label: "opera", pattern: "\\bOpera\\b", caseSensitive: true },
+  { label: "brave", pattern: "\\bbrave\\b" },
+  // `\b` é ASCII: `\bOpera\b` casaria "Operação" ("ç" não é \w), quebrando o
+  // gate em palavra portuguesa. Lookarounds de letra Unicode (flag `u`) exigem
+  // que não haja letra antes nem depois — "Operação" não casa, "Opera" sim.
+  { label: "opera", pattern: "(?<!\\p{L})Opera(?!\\p{L})", caseSensitive: true },
   { label: "arc-browser", pattern: "\\barc browser\\b" },
   { label: "zen-browser", pattern: "\\bzen browser\\b" },
   { label: "chrome-web-store", pattern: "chrome web store" }
@@ -79,7 +82,7 @@ export function scanContent(
     const lines = file.content.split(/\r?\n/);
     lines.forEach((text, index) => {
       for (const rule of rules) {
-        const regex = new RegExp(rule.pattern, rule.caseSensitive ? "g" : "ig");
+        const regex = new RegExp(rule.pattern, rule.caseSensitive ? "gu" : "igu");
         let match: RegExpExecArray | null;
         while ((match = regex.exec(text)) !== null) {
           const entry = findAllow(file.path, rule.label, allow);
@@ -100,14 +103,20 @@ export function scanContent(
   return hits;
 }
 
-/** Nome de arquivo com marca de concorrente é violação por si só. */
-export function scanFilenames(paths: readonly string[], rules: readonly BrandRule[] = DEFAULT_BRAND_RULES): readonly BrandHit[] {
+/** Nome de arquivo com marca de concorrente é violação — salvo exceção explícita. */
+export function scanFilenames(
+  paths: readonly string[],
+  rules: readonly BrandRule[] = DEFAULT_BRAND_RULES,
+  allow: readonly BrandAllow[] = []
+): readonly BrandHit[] {
   const hits: BrandHit[] = [];
   for (const path of paths) {
     const base = normalizePath(path).split("/").pop() ?? path;
     for (const rule of rules) {
-      const match = new RegExp(rule.pattern, rule.caseSensitive ? "" : "i").exec(base);
-      if (match) hits.push({ path, line: 0, label: rule.label, match: match[0], excerpt: base, allowed: false });
+      const match = new RegExp(rule.pattern, rule.caseSensitive ? "u" : "iu").exec(base);
+      if (!match) continue;
+      const entry = findAllow(path, rule.label, allow);
+      hits.push({ path, line: 0, label: rule.label, match: match[0], excerpt: base, allowed: Boolean(entry), ...(entry ? { reason: entry.reason } : {}) });
     }
   }
   return hits;

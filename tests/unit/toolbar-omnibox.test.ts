@@ -206,3 +206,95 @@ it("stops treating the field as edited once it matches the tab again", () => {
 
   expect(toolbar.omnibox.value).toBe("https://inicio.example/");
 });
+
+// ---------------------------------------------------------------------------
+// Fiação com as sugestões (B3): a Toolbar continua dona das teclas e só
+// consulta o controlador. Fecha a lacuna de teste que a revisão apontou.
+// ---------------------------------------------------------------------------
+
+function controladorFake(aberta: boolean, temDestaque: boolean) {
+  return {
+    isOpen: vi.fn(() => aberta),
+    move: vi.fn(),
+    activate: vi.fn(() => temDestaque),
+    close: vi.fn()
+  };
+}
+
+it("routes arrows to the suggestions only while the list is open", () => {
+  const { toolbar } = montar();
+  const sug = controladorFake(true, false);
+  toolbar.attachSuggestions(sug);
+
+  teclar(toolbar, "ArrowDown"); teclar(toolbar, "ArrowUp");
+  expect(sug.move).toHaveBeenNthCalledWith(1, 1);
+  expect(sug.move).toHaveBeenNthCalledWith(2, -1);
+
+  sug.isOpen.mockReturnValue(false);
+  teclar(toolbar, "ArrowDown");
+  expect(sug.move).toHaveBeenCalledTimes(2); // com a lista fechada, não mexe
+});
+
+it("Enter with a highlighted suggestion activates it and does not submit the typed text", () => {
+  const { toolbar, actions } = montar();
+  const sug = controladorFake(true, true); // há destaque
+  toolbar.attachSuggestions(sug);
+  digitar(toolbar, "git");
+
+  teclar(toolbar, "Enter");
+
+  expect(sug.activate).toHaveBeenCalled();
+  expect(actions.onNavigate).not.toHaveBeenCalled(); // a sugestão venceu
+});
+
+it("Enter with no highlight falls through to navigating the typed text", () => {
+  const { toolbar, actions } = montar();
+  const sug = controladorFake(true, false); // sem destaque
+  toolbar.attachSuggestions(sug);
+  digitar(toolbar, "exemplo.com");
+
+  teclar(toolbar, "Enter");
+
+  expect(actions.onNavigate).toHaveBeenCalledWith("exemplo.com");
+});
+
+it("Escape closes the list first, and only reverts the draft on a second press", () => {
+  const { toolbar } = montar();
+  const sug = controladorFake(true, false);
+  toolbar.attachSuggestions(sug);
+  toolbar.syncAddress("https://aba.example/", "aba-1");
+  digitar(toolbar, "rascunho");
+
+  teclar(toolbar, "Escape"); // só fecha a lista
+  expect(sug.close).toHaveBeenCalled();
+  expect(toolbar.omnibox.value).toBe("rascunho");
+
+  sug.isOpen.mockReturnValue(false);
+  teclar(toolbar, "Escape"); // agora reverte
+  expect(toolbar.omnibox.value).toBe("https://aba.example/");
+});
+
+it("notifySubmitted ends the edit so syncAddress can write the destination URL", () => {
+  // Caminho do clique numa sugestão: a shell chama notifySubmitted.
+  const { toolbar } = montar();
+  toolbar.syncAddress("", "aba-1");
+  digitar(toolbar, "git");
+
+  toolbar.notifySubmitted();
+  toolbar.syncAddress("https://github.com/", "aba-1");
+
+  expect(toolbar.omnibox.value).toBe("https://github.com/");
+});
+
+it("relays omnibox input to the shell for suggestion refresh", () => {
+  const onOmniboxInput = vi.fn();
+  const toolbar = new Toolbar({
+    onBack: vi.fn(), onForward: vi.fn(), onReload: vi.fn(), onHome: vi.fn(),
+    onNavigate: vi.fn(), onToggleBookmark: vi.fn(), onOpenSecurity: vi.fn(),
+    onOpenAi: vi.fn(), onOpenDownloads: vi.fn(), onOpenModules: vi.fn(),
+    onOpenProfile: vi.fn(), onOpenMenu: vi.fn(), onOmniboxInput
+  });
+  document.body.replaceChildren(toolbar.element);
+  digitar(toolbar, "abc");
+  expect(onOmniboxInput).toHaveBeenCalledWith("abc");
+});

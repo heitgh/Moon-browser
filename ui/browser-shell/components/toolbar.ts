@@ -141,6 +141,15 @@ export class Toolbar {
     this.actions.onNavigate(this.omnibox.value);
   }
 
+  /**
+   * A shell avisa que algo foi enviado por um caminho que não passa por
+   * `#submitAddress` (escolher uma sugestão com o mouse ou com Enter): encerra a
+   * edição para que `syncAddress` volte a escrever a URL da aba de destino.
+   */
+  notifySubmitted(): void {
+    this.#addressEdited = false;
+  }
+
   /** Desiste do rascunho: a barra volta a mostrar o endereço da aba. */
   #revertAddress(): void {
     this.#addressEdited = false;

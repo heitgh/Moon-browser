@@ -394,10 +394,11 @@ class BrowserShell {
     if (!SUGGESTIONS_ENABLED) return;
     const search = this.#customization.config.search;
     const provider = search.providers.find(item => item.id === search.defaultEngine);
-    // Histórico só em janela normal: não sugerir em janela anônima o que ela
-    // não guarda. Favoritos são do perfil e podem aparecer.
-    const history = this.#windowPrivate ? [] : this.#history.map(item => ({ title: item.title, url: item.url }));
-    const bookmarks = this.#bookmarks.map(item => ({ title: item.title, url: item.url }));
+    // Janela anônima ou de convidado não sugere dados do perfil — nem histórico
+    // (que ela não guarda) nem favoritos (que são do perfil de quem a abriu).
+    const semPerfil = this.#windowPrivate || this.#windowGuest;
+    const history = semPerfil ? [] : this.#history.map(item => ({ title: item.title, url: item.url }));
+    const bookmarks = semPerfil ? [] : this.#bookmarks.map(item => ({ title: item.title, url: item.url }));
     const commands = this.#commandItems()
       .filter(item => item.kind === "command")
       .map(item => ({ id: item.id, title: item.title, keywords: item.keywords }));
@@ -408,6 +409,11 @@ class BrowserShell {
   }
 
   #activateSuggestion(suggestion: OmniboxSuggestion): void {
+    // Qualquer ativação (teclado ou clique) fecha a lista e encerra a edição —
+    // senão o clique deixava a lista aberta e a flag de "editado" presa, e a
+    // barra mantinha o texto digitado em vez da URL de destino.
+    this.#omniboxSuggestions.close();
+    this.#toolbar.notifySubmitted();
     if (suggestion.kind === "command") {
       const command = this.#commandItems().find(item => item.id === suggestion.commandId);
       void command?.action();
