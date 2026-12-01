@@ -70,7 +70,9 @@ describe("Moon browser shell", () => {
     for (const label of ["Página inicial", "Central de comandos", "Gerenciar perfis", "Workspaces", "Favoritos", "Downloads", "Histórico", "Traduzir página", "Bloco de notas", "Configurações"]) {
       expect(document.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
     }
-    expect(document.querySelector('[aria-label="Moon AI"]')).toBeNull(); expect(document.querySelector('[aria-label="Extensões"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Moon AI"]')).toBeNull();
+    // "Extensões" is now enabled (extensions feature flag = true); verify it renders
+    expect(document.querySelector('[aria-label="Extensões"]')).not.toBeNull();
     expect((document.querySelector('[aria-label="Abrir Moon AI"]') as HTMLButtonElement).hidden).toBe(true);
     expect((document.querySelector('[aria-label="Abrir módulos pela toolbar"]') as HTMLButtonElement).hidden).toBe(true);
   });

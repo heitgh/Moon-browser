@@ -13,6 +13,8 @@ import { runShutdown } from "./shutdown.js";
 import { LocalDiagnostics } from "../services/local-diagnostics.js";
 import { installLocalDiagnostics } from "../services/local-diagnostics.js";
 import { DEFAULT_FEATURE_FLAGS, featureEnabled } from "../../../../config/feature-flags.js";
+import { ElectronNativeExtensionService } from "../services/electron-extension-service.js";
+import { registerExtensionIpc } from "../ipc/extension-ipc.js";
 import { registerResearchIpc } from "../ipc/research-ipc.js";
 import { changeInterfaceZoom, installInterfaceWheel, installZoomShortcuts } from "./interface-zoom.js";
 import { NativeUpdater } from "../services/native-updater.js";
@@ -395,6 +397,11 @@ app.whenReady().then(async () => {
   }));
   registerPrivacyIpc(ipc, windows, profiles, privacy, adblock, consent, browser);
   if (featureEnabled(DEFAULT_FEATURE_FLAGS, "research")) registerResearchIpc(ipc, windows, browser, application, profiles, consent);
+  if (featureEnabled(DEFAULT_FEATURE_FLAGS, "extensions")) {
+    const extensions = new ElectronNativeExtensionService(app.getPath("userData"));
+    registerExtensionIpc(ipc, extensions);
+    void extensions.restoreEnabled();
+  }
   registerApplicationLifecycle(windows, createMainWindow);
   await createMainWindow();
   // Arranque a frio por um link: com o Moon fechado, o endereço clicado chega
