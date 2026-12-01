@@ -10,7 +10,7 @@
 [![Quality](https://github.com/heitgh/Moon-browser/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/heitgh/Moon-browser/actions/workflows/quality.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-7C3AED.svg)](LICENSE)
 [![Current prerelease](https://img.shields.io/badge/prerelease-v0.6.0--alpha.7-7C3AED.svg)](https://github.com/heitgh/Moon-browser/releases/tag/v0.6.0-alpha.7)
-[![Development version](https://img.shields.io/badge/main-0.6.0--alpha.8-9333EA.svg)](CHANGELOG.md)
+[![Development version](https://img.shields.io/badge/main-0.7.0--alpha.1--Nova-9333EA.svg)](CHANGELOG.md)
 
 [**Download**](#download) · [**Website**](https://moon-browser.vercel.app) · [**See the product**](#o-que-o-moon-propoe) · [**Contribute**](CONTRIBUTING.md) · [**Report a bug**](https://github.com/heitgh/Moon-browser/issues)
 
@@ -84,6 +84,53 @@ O código da `0.6.0-alpha.8` está em desenvolvimento. A [auditoria atual](docs/
 
 Em uma janela normal, o botão de download na barra de abas abre o estado das atualizações e permite consultar manualmente o GitHub. Quando uma nova versão do canal for publicada, o botão recebe um indicador e oferece download; builds sem assinatura própria abrem a página oficial. A consulta automática pode ser desligada no painel de atualização, mas a verificação manual continua disponível. Em janelas anônimas ou de convidado, o botão oferece apenas a página oficial. Sem release mais recente publicada, nenhum instalador novo pode ser oferecido.
 
+## Moon 0.7 "Nova" — o que há de novo
+
+> Esta seção cobre funcionalidades em desenvolvimento na branch `feat/nova-omnibox-edicao` (alpha.8), não na prerelease pública.
+
+### Segurança e privacidade reforçadas
+- **Omnibox robusta** — a barra de endereço não apaga texto digitado em re-render e rejeita URLs com protocolos de execução (A1/SEC01, A5/SEC05)
+- **AdBlock sob consentimento** — o bloqueador não baixa listas externas sem a proteção estar ativada pelo usuário (A4)
+- **Atalhos em catálogo único** — Ctrl+N não vaza entre perfis; AltGr não colide com atalhos de sistema (B2)
+- **Navegador padrão seguro** — o Moon só se candidata a padrão em builds empacotados; recusa dev/portátil (B4)
+
+### Ergonomia
+- **Busca na página** — Ctrl+F funciona de forma confiável em qualquer aba (B1)
+- **Foco de teclado** — atalhos de teclado funcionam após re-render de barra lateral, mudança de workspace e reload (B6)
+- **Sugestões na omnibox** — histórico, favoritos e comandos aparecem ao digitar, com ranking por prefixo e acentuação (B3)
+- **Impressão** — Ctrl+P abre o diálogo de impressão sem travar; Ctrl+P fora de página web exibe aviso em vez de engolir a tecla (B5)
+
+### Zen 2.0 *(experimental alpha.8)*
+- **Modo Glance** — UI se revela ao mover o mouse para a borda superior ou esquerda; esconde automaticamente ao afastar
+- **Painel Essentials** — controles mínimos flutuantes durante o Zen, acessíveis sem sair do modo
+- **Modo compacto** — densidade reduzida sem ocultar completamente a interface
+
+### Tab Stacks *(experimental alpha.8)*
+- Agrupe abas relacionadas com nome e cor
+- Colapso/expansão por stack para liberar espaço na barra
+- Mescla de dois stacks, dissolução com retorno das abas para a janela
+
+### IA integrada *(experimental alpha.8)*
+
+O Moon vem com **Ollama pré-configurado** como provedor de IA local — sem chave de API, sem envio externo de dados. Em **Configurações → IA** é possível conectar provedores adicionais (Anthropic Claude, OpenAI, ou qualquer API compatível com OpenAI).
+
+| Feature | O que faz |
+|---|---|
+| **Resumo de página** | Resumo em até 3 parágrafos + pontos-chave + tempo de leitura estimado |
+| **Busca semântica** | Encontra páginas no histórico por significado, não só por palavra-chave |
+| **Assistente de escrita** | Melhora, encurta, expande, corrige gramática ou traduz texto selecionado |
+| **Sugestões de leitura** | Recomenda leituras complementares baseadas na página atual e no histórico |
+
+Provedores suportados: **Ollama** (bundled, local), **Anthropic Claude** (chave de API), **OpenAI** (chave de API), **API compatível com OpenAI** (endpoint customizado).
+
+### Extensões *(alpha.8)*
+- Instale extensões Chrome/Chromium desempacotadas diretamente no Moon
+- Habilite e desabilite extensões em **Configurações → Extensões** sem reiniciar
+- Extensões habilitadas são restauradas automaticamente ao abrir o Moon
+- Permissões de extensão são auditadas e gerenciadas pelo Moon
+
+---
+
 ## Estado do projeto
 
 ### Etapa 1 em revisão — encerramento e recuperação
@@ -92,16 +139,16 @@ O código em desenvolvimento inclui espera de gravações, checkpoint SQLite e r
 
 | Área | Estado atual |
 | --- | --- |
-| Navegação, abas e janelas | **Disponível / em evolução** |
+| Navegação, abas e janelas | **Disponível** — Tab Stacks (agrupamento visual com colapso/mescla) em alpha.8 |
 | Workspaces, favoritos e histórico | **Disponível** |
 | Home e personalização | **Disponível** |
 | Notas locais | **Disponível** |
-| Central de comandos e Foco/Zen | **Disponível** |
+| Central de comandos e Foco/Zen | **Disponível** — Zen 2.0 com modo Glance e painel Essentials (alpha.8) |
 | Research local | **Experimental na alpha** |
 | Memory e sessões nomeadas | **Experimental na alpha** |
-| Extensões / plugins | **Fundação técnica; não liberado** |
+| Extensões / plugins | **Disponível na alpha.8** — instalar/habilitar/desabilitar extensões Chrome desempacotadas |
 | Sync e cofre | **Fundação técnica; produção bloqueada** |
-| IA generativa | **Não disponível** |
+| IA generativa | **Disponível na alpha.8** — Ollama bundled (local); OpenAI e Anthropic via chave de API; 4 features: resumo, busca semântica, assistente de escrita, sugestões |
 | Extração de PDF | **Não disponível** |
 | Atualizador automático assinado | **Código preparado na alpha.8; release assinada não publicada** |
 | macOS / ARM / mobile | **Não homologados** |

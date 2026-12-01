@@ -16,13 +16,28 @@ export function researchUrl(value: unknown): string {
   if (/(bank|banco|banking|health|saude|saúde|medical|patient|paciente|hospital|account|conta|login|signin|checkout|oauth|token|password|senha)/i.test(decodeURIComponent(url.hostname + url.pathname + url.search))) throw new Error("Página possivelmente sensível: pesquisa e memória indisponíveis.");
   return url.href;
 }
+/**
+ * URL para CITAR: entra em nota, memoria e Markdown exportado. Sem query e sem
+ * fragmento, que e onde vazam identificador de sessao, rastreador e dado do
+ * usuario (SEC05). A validacao roda sobre o endereco inteiro antes do corte,
+ * senao bastaria esconder o segredo na query para driblar o filtro de pagina
+ * sensivel.
+ *
+ * Nao use para navegar: `researchUrl` e que preserva a query, e e dela que
+ * dependem `research:session-urls` e `research:restore-session`, que reabrem
+ * abas de verdade.
+ */
+export function researchSourceUrl(value: unknown): string {
+  const url = new URL(researchUrl(value));
+  return url.origin + url.pathname;
+}
 export function parseSources(value: unknown): ResearchSource[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 5) throw new Error("Selecione entre uma e cinco abas.");
   return value.map((source: unknown) => {
     if (!source || typeof source !== "object") throw new Error("Fonte inválida.");
     const item = source as Record<string, unknown>;
     if (typeof item.title !== "string" || typeof item.text !== "string" || item.text.length > MAX_SOURCE_CHARS || typeof item.tabId !== "string" || item.tabId.length > 100) throw new Error("Fonte inválida ou grande demais.");
-    return { title: item.title.slice(0, 200), text: item.text, url: researchUrl(item.url), tabId: item.tabId, truncated: item.truncated === true };
+    return { title: item.title.slice(0, 200), text: item.text, url: researchSourceUrl(item.url), tabId: item.tabId, truncated: item.truncated === true };
   });
 }
 const normalize = (value: string): string => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

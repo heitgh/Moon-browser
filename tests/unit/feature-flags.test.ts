@@ -14,6 +14,14 @@ describe("release feature gates", () => {
     expect(featureEnabled(DEFAULT_FEATURE_FLAGS, "mobile-sync", { "mobile-sync": true })).toBe(false);
   });
 
+  it("ships find in page on by default and still allows turning it off", () => {
+    // Buscar na página é funcionalidade básica: liga por padrão, mas segue
+    // com interruptor para desligar sem publicar build novo.
+    expect(DEFAULT_FEATURE_FLAGS["find-in-page"]).toBe(true);
+    expect(RELEASE_GATED_FEATURE_FLAGS.has("find-in-page")).toBe(false);
+    expect(featureEnabled(DEFAULT_FEATURE_FLAGS, "find-in-page", { "find-in-page": false })).toBe(false);
+  });
+
   it("still resolves ordinary feature overrides", () => {
     expect(featureEnabled(DEFAULT_FEATURE_FLAGS, "experimental-ui", { "experimental-ui": true })).toBe(true);
   });

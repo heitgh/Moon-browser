@@ -1,4 +1,5 @@
 import { builtinIcon, button, element, icon, type IconName } from "../browser-shell/dom.js";
+import type { DefaultBrowserStatus } from "../browser-shell/contracts.js";
 import { IconRegistry } from "../browser-shell/icon-registry.js";
 import {
   WALLPAPER_PRESETS,
@@ -24,6 +25,7 @@ import type { WallpaperLibraryItem, WallpaperLibrarySummary, WallpaperLibraryUpd
 import { applyHomePreset } from "./home-presets.js";
 import { buildThemeCatalog, type ThemeCatalogEntry } from "./theme-catalog.js";
 import { extractPalette } from "./palette-extractor.js";
+import { ensureReadablePalette } from "../../packages/theme/readable-palette.js";
 
 export interface CustomizationCenterOptions {
   readonly store: CustomizationStore;
@@ -34,6 +36,9 @@ export interface CustomizationCenterOptions {
   readonly onImport: () => Promise<string | null>;
   readonly createPrivacyPanel?: () => HTMLElement;
   readonly onCheckUpdates?: () => Promise<void>;
+  /** Só consulta o estado do navegador padrão; não escreve no sistema. */
+  readonly onDefaultBrowserStatus?: () => Promise<DefaultBrowserStatus>;
+  readonly onRequestDefaultBrowser?: () => Promise<DefaultBrowserStatus>;
   readonly onFetchWallpaper: (url: string) => Promise<string>;
   readonly onImportMoonTheme: () => Promise<MoonThemePreview | null>;
   readonly onConfirmMoonTheme: (intentId: string) => Promise<MoonThemeSummary>;
@@ -64,7 +69,7 @@ export interface CustomizationCenterOptions {
   readonly onExportWallpaper: (id: string) => Promise<boolean>;
 }
 
-type SectionId = "appearance" | "layout" | "home" | "typography" | "search" | "data";
+type SectionId = "appearance" | "layout" | "home" | "typography" | "search" | "data" | "system";
 type SelectOption = readonly [string, string];
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -74,7 +79,8 @@ const SECTIONS: readonly [SectionId, string, IconName, string][] = [
   ["home", "Home e widgets", "home", "Grid, cartões e módulos"],
   ["typography", "Tipografia", "note", "Fontes, escalas e legibilidade"],
   ["search", "Pesquisa", "search", "Buscadores e keywords"],
-  ["data", "Privacidade e dados", "shield", "Rastreadores, cookies, permissões, portabilidade e recuperação"]
+  ["data", "Privacidade e dados", "shield", "Rastreadores, cookies, permissões, portabilidade e recuperação"],
+  ["system", "Sistema", "settings", "Navegador padrão e integração com o sistema"]
 ];
 
 const WIDGET_LABELS: Readonly<Record<HomeWidgetId, string>> = {
@@ -227,8 +233,56 @@ export class CustomizationCenter {
   #renderSection(id: SectionId, config: CustomizationConfig): void {
     const marker = element("span", "moon-settings-anchor"); marker.id = `moon-settings-${id}`; marker.tabIndex = -1; this.#content.append(marker);
     const previous = this.#active; this.#active = id;
-    if (id === "appearance") this.#appearance(config); else if (id === "layout") this.#layout(config); else if (id === "home") this.#home(config); else if (id === "typography") this.#typography(config); else if (id === "search") this.#searchPage(config); else this.#data(config);
+    if (id === "appearance") this.#appearance(config); else if (id === "layout") this.#layout(config); else if (id === "home") this.#home(config); else if (id === "typography") this.#typography(config); else if (id === "search") this.#searchPage(config); else if (id === "system") this.#system(); else this.#data(config);
     this.#active = previous;
+  }
+
+  /**
+   * Navegador padrão (B4). Três estados, e nenhum deles mente:
+   * - não disponível (build de desenvolvimento ou sistema sem suporte);
+   * - já é o padrão;
+   * - pedido registrado, mas o sistema ainda não aponta para o Moon — no
+   *   Windows 10 e 11 o UserChoice exige que o usuário confirme, e a janela de
+   *   Configurações é aberta para ele concluir.
+   */
+  #system(): void {
+    this.#intro("Sistema", "Como o Moon conversa com o resto do computador.");
+    const grupo = this.#group("Navegador padrão", "Define se links abertos em outros programas vêm para o Moon.", "navegador padrão default browser abrir links aplicativo padrão");
+    const estado = element("p", "moon-setting-note", "Verificando com o sistema…");
+    const acao = button("moon-text-button", "Tornar o Moon o navegador padrão");
+    acao.append(element("span", "", "Tornar o Moon o padrão"));
+    acao.disabled = true;
+    // Cada caminho de conclusão tem o seu texto: prometer a janela do Windows
+    // no Linux seria mentira dupla, o sistema e a janela.
+    const CONCLUSAO: Readonly<Record<NonNullable<DefaultBrowserStatus["completion"]>, string>> = {
+      "windows-settings": "O pedido foi registrado. Agora escolha o Moon na janela de Aplicativos Padrão do Windows, que acabou de abrir.",
+      "system-dialog": "O pedido foi registrado. O sistema vai pedir sua confirmação.",
+      manual: "O pedido foi registrado, mas o sistema ainda não aponta para o Moon. Escolha o Moon como navegador nas configurações do seu sistema."
+    };
+    const mostrar = (status: DefaultBrowserStatus | undefined): void => {
+      // Falha não pode deixar o botão morto: o usuário precisa poder tentar de
+      // novo sem fechar e reabrir as configurações.
+      if (!status) { estado.textContent = "Não foi possível falar com o sistema. Tente de novo."; acao.disabled = false; return; }
+      if (!status.supported) { estado.textContent = status.reason ?? "Não disponível nesta execução."; acao.disabled = true; return; }
+      acao.disabled = status.isDefault;
+      if (status.isDefault) estado.textContent = "O Moon é o seu navegador padrão.";
+      else if (status.completion) estado.textContent = CONCLUSAO[status.completion];
+      else estado.textContent = "O Moon não é o seu navegador padrão.";
+    };
+    let pedindo = false;
+    acao.addEventListener("click", () => {
+      if (pedindo) return; // clique duplo não vira dois pedidos ao sistema
+      pedindo = true;
+      acao.disabled = true; estado.textContent = "Pedindo ao sistema…";
+      void this.options.onRequestDefaultBrowser?.()
+        .then(mostrar)
+        .catch(() => mostrar(undefined))
+        .finally(() => { pedindo = false; });
+    });
+    grupo.append(estado, acao);
+    this.#content.append(grupo);
+    if (!this.options.onDefaultBrowserStatus) mostrar({ supported: false, isDefault: false, reason: "Não disponível nesta janela." });
+    else void this.options.onDefaultBrowserStatus().then(mostrar).catch(() => mostrar(undefined));
   }
 
   #searchResults(query: string): void {
@@ -438,7 +492,7 @@ export class CustomizationCenter {
 
   #intro(title: string, description: string): void { const intro = element("header", "moon-settings-page-intro"); intro.append(element("h1", "", title), element("p", "", description), element("span", "moon-scope-badge", this.options.store.document.scope === "global" ? "Global" : this.options.workspaceName)); this.#content.append(intro); }
   #group(title: string, description: string, terms: string): HTMLElement { const group = element("section", "moon-setting-group"); group.dataset.search = `${title} ${description} ${terms}`.toLocaleLowerCase("pt-BR"); const header = element("header", "moon-setting-group-header"); const copy = element("div"); copy.append(element("h3", "", title), element("p", "", description)); const reset = button("moon-group-reset", `Restaurar ${title}`, "reload"); reset.append(element("span", "", "Resetar grupo")); if (this.#canResetGroup(title)) reset.addEventListener("click", () => { this.#resetGroup(title); this.#say(`${title} restaurado.`); this.#render(); }); else reset.hidden = true; header.append(copy, reset); group.append(header); return group; }
-  #canResetGroup(title: string): boolean { return !["Posição das abas", "Temas completos", "Atalhos personalizados", "Buscador customizado", "Portabilidade", "Reset e recuperação"].includes(title); }
+  #canResetGroup(title: string): boolean { return !["Posição das abas", "Temas completos", "Atalhos personalizados", "Buscador customizado", "Portabilidade", "Reset e recuperação", "Navegador padrão"].includes(title); }
   #resetGroup(title: string): void { this.options.store.update(next => { const defaults = clone(DEFAULT_CUSTOMIZATION); if (title === "Modo e agenda") { (next.appearance as Mutable<typeof next.appearance>).mode = defaults.appearance.mode; (next.appearance as Mutable<typeof next.appearance>).schedule = defaults.appearance.schedule; } else if (title === "Editor livre de cores") (next.appearance as Mutable<typeof next.appearance>).colors = defaults.appearance.colors; else if (title === "Wallpaper e filtros") (next.appearance as Mutable<typeof next.appearance>).wallpaper = defaults.appearance.wallpaper; else if (title === "Vidro, superfícies e movimento") { const value = next.appearance as Mutable<typeof next.appearance>; value.glass = defaults.appearance.glass; value.opacity = defaults.appearance.opacity; value.shape = defaults.appearance.shape; value.motion = defaults.appearance.motion; } else if (title === "Densidade e escala") { (next.layout as Mutable<typeof next.layout>).density = defaults.layout.density; (next.layout as Mutable<typeof next.layout>).uiScale = defaults.layout.uiScale; } else if (title === "Sidebar e drawers") { (next.layout as Mutable<typeof next.layout>).sidebar = defaults.layout.sidebar; (next.layout as Mutable<typeof next.layout>).drawer = defaults.layout.drawer; } else if (title === "Workspaces") (next as Mutable<typeof next>).workspaceDisplay = defaults.workspaceDisplay; else if (title === "Toolbar e omnibox") { (next.layout as Mutable<typeof next.layout>).toolbar = defaults.layout.toolbar; (next.layout as Mutable<typeof next.layout>).omnibox = defaults.layout.omnibox; } else if (title === "Barra de status") (next.layout as Mutable<typeof next.layout>).statusBar = defaults.layout.statusBar; else if (title === "Preset e grid") { const home = next.home as Mutable<typeof next.home>; home.preset = defaults.home.preset; home.columns = defaults.home.columns; home.gap = defaults.home.gap; home.maxWidth = defaults.home.maxWidth; home.horizontalAlign = defaults.home.horizontalAlign; home.verticalAlign = defaults.home.verticalAlign; home.padding = defaults.home.padding; home.cardStyle = defaults.home.cardStyle; home.greeting = defaults.home.greeting; } else if (title === "Widgets") (next.home as Mutable<typeof next.home>).widgets = defaults.home.widgets; else if (title === "Família e ritmo" || title === "Contextos") (next as Mutable<typeof next>).typography = defaults.typography; else if (title === "Buscador padrão") (next as Mutable<typeof next>).search = defaults.search; else if (title === "Favicons e privacidade") (next as Mutable<typeof next>).favicons = defaults.favicons; }); }
   #select(label: string, value: string, options: readonly SelectOption[], change: (value: string) => void): HTMLElement { const field = element("label", "moon-field"); field.append(element("span", "", label)); const select = element("select", "moon-select"); options.forEach(([id, name]) => select.add(option(id, name))); select.value = value; select.addEventListener("change", () => change(select.value)); field.append(select); return field; }
   #input(label: string, value: string, type: string, change: (value: string) => boolean | void, placeholder = ""): HTMLElement { const field = element("label", "moon-field"); field.append(element("span", "", label)); const input = element("input", "moon-settings-input"); input.type = type; input.value = value; input.placeholder = placeholder; input.addEventListener("change", () => { const accepted = change(input.value); if (accepted === false) input.value = value; }); field.append(input); return field; }
@@ -459,9 +513,9 @@ export class CustomizationCenter {
       const source = URL.createObjectURL(file); const image = new Image();
       image.addEventListener("load", () => {
         try {
-          const scale = Math.min(1, 64 / Math.max(image.naturalWidth, image.naturalHeight)); const canvas = document.createElement("canvas"); canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale)); const context = canvas.getContext("2d", { willReadFrequently: true }); if (!context) throw new Error("Canvas indisponível para extrair a paleta."); context.drawImage(image, 0, 0, canvas.width, canvas.height); const palette = extractPalette(context.getImageData(0, 0, canvas.width, canvas.height));
-          const accepted = this.options.store.update(next => { const colors = next.appearance.colors as Mutable<typeof next.appearance.colors>; const regions = next.appearance.regions as Mutable<typeof next.appearance.regions>; colors.accent = palette.colors.accent; regions.selection = palette.regions.selection; if (this.#paletteMode === "chrome" || this.#paletteMode === "full") { Object.assign(regions, { toolbar: palette.regions.toolbar, tabs: palette.regions.tabs, sidebar: palette.regions.sidebar }); Object.assign(colors, { surface: palette.colors.surface, elevated: palette.colors.elevated, border: palette.colors.border }); } if (this.#paletteMode === "full") { Object.assign(colors, palette.colors); Object.assign(regions, palette.regions); } });
-          this.#result(accepted); if (accepted) { this.#say("Sugestão local aplicada somente ao preview. Edite qualquer cor para congelá-la ou cancele para restaurar."); this.#render(); }
+          const scale = Math.min(1, 64 / Math.max(image.naturalWidth, image.naturalHeight)); const canvas = document.createElement("canvas"); canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale)); const context = canvas.getContext("2d", { willReadFrequently: true }); if (!context) throw new Error("Canvas indisponível para extrair a paleta."); context.drawImage(image, 0, 0, canvas.width, canvas.height); const extracted = extractPalette(context.getImageData(0, 0, canvas.width, canvas.height)); const readable = ensureReadablePalette(extracted.colors); const palette = { colors: readable.colors, regions: { ...extracted.regions, selection: readable.colors.accent } }; let finalReport = readable.report;
+          const accepted = this.options.store.update(next => { const colors = next.appearance.colors as Mutable<typeof next.appearance.colors>; const regions = next.appearance.regions as Mutable<typeof next.appearance.regions>; colors.accent = palette.colors.accent; regions.selection = palette.regions.selection; if (this.#paletteMode === "chrome" || this.#paletteMode === "full") { Object.assign(regions, { toolbar: palette.regions.toolbar, tabs: palette.regions.tabs, sidebar: palette.regions.sidebar }); Object.assign(colors, { surface: palette.colors.surface, elevated: palette.colors.elevated, border: palette.colors.border }); } if (this.#paletteMode === "full") { Object.assign(colors, palette.colors); Object.assign(regions, palette.regions); } /* Garante o texto e o realce legiveis contra as superficies que ESTE modo de fato aplicou, nao so no modo "full". */ const g = ensureReadablePalette({ background: colors.background, surface: colors.surface, elevated: colors.elevated, text: colors.text, textMuted: colors.textMuted, accent: colors.accent, border: colors.border }); colors.text = g.colors.text; colors.textMuted = g.colors.textMuted; colors.accent = g.colors.accent; regions.selection = g.colors.accent; finalReport = g.report; });
+          this.#result(accepted); if (accepted) { this.#say(`Sugestão local aplicada somente ao preview (texto garantido a ${finalReport.textRatio.toFixed(1)}:1).${finalReport.ok ? "" : " " + finalReport.warnings.join(" ")} Edite qualquer cor para congelá-la ou cancele para restaurar.`); this.#render(); }
         } catch (error) { this.#error(error); } finally { URL.revokeObjectURL(source); }
       });
       image.addEventListener("error", () => { URL.revokeObjectURL(source); this.#error("Não foi possível decodificar a imagem local."); }); image.src = source;

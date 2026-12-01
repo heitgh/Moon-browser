@@ -31,7 +31,14 @@ export interface SavedTheme { readonly id: string; readonly name: string; readon
 export type SearchEngine = "duckduckgo" | "google" | "brave";
 export interface Preferences { readonly accent: string; readonly wallpaper: string; readonly searchEngine: SearchEngine; readonly showClock: boolean; readonly showShortcuts: boolean; readonly glassHome: boolean; }
 export interface ManagedDownload { readonly id: string; readonly url: string; readonly filename: string; readonly savePath: string; readonly mimeType?: string; readonly executableHint?: boolean; readonly state: "in-progress" | "paused" | "completed" | "cancelled" | "failed"; readonly receivedBytes: number; readonly totalBytes: number; readonly speedBytesPerSecond: number; readonly percentage: number | null; readonly startedAt: number; readonly completedAt?: number; }
-export interface AdblockStatus { readonly phase: "loading" | "active" | "disabled" | "failed"; readonly enabled: boolean; readonly blockedCount: number; readonly error?: string; }
+export interface DefaultBrowserStatus {
+  readonly supported: boolean;
+  readonly isDefault: boolean;
+  readonly completion?: "windows-settings" | "system-dialog" | "manual";
+  readonly reason?: string;
+}
+
+export interface AdblockStatus { readonly phase: "idle" | "loading" | "active" | "disabled" | "failed"; readonly enabled: boolean; readonly blockedCount: number; readonly error?: string; }
 export interface PermissionRequest { readonly id: string; readonly origin: string; readonly permission: string; }
 export interface FullscreenState { readonly tabId: string; readonly active: boolean; }
 export interface MoonThemeSummary { readonly id: string; readonly packageId: string; readonly name: string; readonly version: string; readonly author: string; readonly trust: "official" | "local"; readonly active: boolean; readonly installedAt: number; }
@@ -47,10 +54,14 @@ export type { SitePermissionRecord } from "../../packages/ipc/site-permission-co
 import type { ImportResult, ImportSelection, ImportSourceSummary } from "../../packages/ipc/browser-import-contract.js";
 import type { WallpaperLibraryItem, WallpaperLibrarySummary, WallpaperLibraryUpdate } from "../../packages/ipc/wallpaper-library-contract.js";
 import type { CustomizationSchemaV4 } from "../customization/customization-schema.js";
+export type { FindInPageResult } from "../../packages/ipc/find-in-page-contract.js";
 export type { LocalProfileAvatar, LocalProfileSummary } from "../../packages/ipc/local-profile-contract.js";
 import type { CreateLocalProfileRequest, DeleteLocalProfileRequest, LocalProfileSummary, UpdateLocalProfileRequest } from "../../packages/ipc/local-profile-contract.js";
 
 export interface MoonBrowserBridge {
+  findInPage?(tabId: string, text: string, options?: { forward?: boolean; matchCase?: boolean; findNext?: boolean }): Promise<void>;
+  stopFindInPage?(tabId: string, action?: "clearSelection" | "keepSelection"): Promise<void>;
+  onFindResult?(listener: (result: import("../../packages/ipc/find-in-page-contract.js").FindInPageResult) => void): () => void;
   getPrivacyState?(): Promise<import("../../packages/ipc/privacy-contract.js").PrivacyState>;
   configurePrivacy?(settings: import("../../packages/ipc/privacy-contract.js").PrivacySettings): Promise<import("../../packages/ipc/privacy-contract.js").PrivacyState>;
   clearSiteData?(origin: string): Promise<boolean>;
@@ -61,6 +72,11 @@ export interface MoonBrowserBridge {
   cancelResourceTask?(): Promise<boolean>;
   getResourceSnapshot?(): Promise<import("../../packages/ipc/resource-contract.js").ResourceSnapshot>;
   onResourcesOpen?(listener: () => void): () => void;
+  /** Atalho reconhecido com o foco na página e repassado pelo processo principal. */
+  onShortcut?(listener: (payload: { readonly id: string; readonly argument?: number }) => void): () => void;
+  /** Navegador padrão do sistema. `status` só consulta; `request` escreve. */
+  getDefaultBrowserStatus?(): Promise<DefaultBrowserStatus>;
+  requestDefaultBrowser?(): Promise<DefaultBrowserStatus>;
   windowAction?(action: "minimize" | "maximize" | "close"): Promise<void>;
   captureResearch?(workspaceId: string, tabIds: string[]): Promise<ResearchSource[]>;
   loadResearchMemory?(workspaceId: string): Promise<ResearchMemory>;
@@ -86,6 +102,7 @@ export interface MoonBrowserBridge {
   back(tabId: string): Promise<void>;
   forward(tabId: string): Promise<void>;
   reload(tabId: string, bypassCache?: boolean): Promise<void>;
+  printTab?(tabId: string): Promise<boolean>;
   stop(tabId: string): Promise<void>;
   setBounds(bounds: { x: number; y: number; width: number; height: number }): Promise<void>;
   setContentVisible(visible: boolean): Promise<void>;

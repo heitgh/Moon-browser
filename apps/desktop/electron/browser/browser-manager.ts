@@ -19,6 +19,7 @@ import type { ElectronDownloadManager } from "../services/download-manager.js";
 import { app, type Session, type WebContents } from "electron";
 import { join } from "node:path";
 import { changeInterfaceZoom, installInterfaceWheel, installZoomShortcuts, type ZoomAction } from "../main/interface-zoom.js";
+import { forwardPageShortcuts } from "../main/page-shortcuts.js";
 import { openElectronContextMenu } from "./context-menu.js";
 import { isMoonSettingsUrl, MoonInternalHistory, normalizeMoonInternalUrl } from "../../../../packages/navigation/internal-routes.js";
 import type { SessionRequestPipeline } from "../security/session-request-pipeline.js";
@@ -29,6 +30,7 @@ import { configureCompatibilityWebContents, isRecoverableRendererExit, navigatio
 import { denyWebviewAttachment, isWebNavigation, secureWebPreferences } from "../security/web-preferences.js";
 import { clearPrivateSession } from "../security/private-session.js";
 import type { ProfileHistoryEntry, ProfileHistoryNavigationType } from "../../../../packages/ipc/profile-data-contract.js";
+import { findResultFor, type FindInPageRequest, type FindInPageResult, type FindStopRequest } from "../../../../packages/ipc/find-in-page-contract.js";
 
 export interface BrowserNavigationState {
   readonly canGoBack: boolean;
@@ -55,12 +57,15 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
   readonly #closingTabs = new Map<string, Promise<void>>();
   readonly #closingWindows = new Map<string, Promise<void>>();
   readonly #documentVersions = new WeakMap<WebContents, number>();
+  readonly #findResultListeners = new Set<(result: FindInPageResult) => void>();
   readonly #observedGet = new Set<number>();
   readonly #unsafeReload = new Set<number>();
   readonly #surfaces = new Map<string, ElectronBrowserSurface>();
   readonly #tabs = new Map<string, BrowserTab>();
   readonly #tabWindows = new Map<string, string>();
   readonly #homeTabs = new Set<string>();
+  /** Abas com um diálogo de impressão em curso, para não abrir dois (B5). */
+  readonly #printing = new Set<string>();
   readonly #internalHistory = new Map<string, MoonInternalHistory>();
   readonly #activeTabs = new Map<string, string>();
   readonly #bounds = new Map<string, Electron.Rectangle>();
@@ -135,6 +140,29 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
     } finally { if (timeout) clearTimeout(timeout); }
   }
 
+  onFindResult(listener: (result: FindInPageResult) => void): () => void {
+    this.#findResultListeners.add(listener); return () => this.#findResultListeners.delete(listener);
+  }
+  #emitFindResult(result: FindInPageResult): void {
+    const windowId = this.#tabWindows.get(result.tabId);
+    const host = windowId ? this.windows.get(windowId) : undefined;
+    if (host && !host.isDestroyed() && !host.webContents.isDestroyed()) host.webContents.send("browser:find-result", result);
+    for (const listener of this.#findResultListeners) {
+      try { listener(result); } catch (error) { console.error("Find result listener failed", error); }
+    }
+  }
+  findInPage(request: FindInPageRequest): void {
+    this.#assertTabAvailable(request.tabId);
+    this.#requireSurface(request.tabId).view.webContents.findInPage(request.text, {
+      forward: request.forward, matchCase: request.matchCase, findNext: request.findNext
+    });
+  }
+  stopFindInPage(request: FindStopRequest): void {
+    this.#assertTabAvailable(request.tabId);
+    this.#requireSurface(request.tabId).view.webContents.stopFindInPage(request.action);
+    this.#emitFindResult({ tabId: request.tabId, activeMatch: 0, matches: 0, final: true });
+  }
+
   onTabClosed(listener: (id: string) => void): () => void { this.#tabClosedListeners.add(listener); return () => this.#tabClosedListeners.delete(listener); }
   #notifyTabClosed(id: string): void { for (const listener of this.#tabClosedListeners) { try { listener(id); } catch { /* closing must finish */ } } }
 
@@ -147,6 +175,55 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
     const id = this.windows.idForWebContents(contents); if (id) return id;
     for (const [tabId, surface] of this.#surfaces) if (surface.view.webContents.id === contents.id) return this.#tabWindows.get(tabId);
     return undefined;
+  }
+
+  /**
+   * Recarrega a **página** da aba ativa da janela.
+   *
+   * O menu usava `role: "reload"`, que recarrega o `webContents` da janela — e
+   * neste desenho esse é a shell do Moon, não a `WebContentsView` do site.
+   * Ctrl+R jogaria fora o estado da interface em vez de recarregar a página.
+   */
+  async reloadActivePage(windowId: string, bypassCache: boolean): Promise<void> {
+    const id = this.#activeTabs.get(windowId);
+    if (!id || this.#homeTabs.has(id)) return;
+    await this.reload(id, bypassCache);
+  }
+
+  /**
+   * Imprime a **página** da aba (B5).
+   *
+   * Imprimir já existia, mas só pelo menu de contexto: não havia Ctrl+P nem
+   * caminho a partir da interface. Quem imprime é a página, não a shell do
+   * Moon, e a Home não tem o que imprimir.
+   *
+   * O diálogo é nativo: a promessa resolve quando o usuário decide. Cancelar
+   * **não** é falha, então só erro de verdade vai para o log.
+   *
+   * Dois cuidados que a revisão pediu: se a aba/janela for fechada com o diálogo
+   * aberto, o callback do Electron pode nunca disparar — `once("destroyed")`
+   * resolve `false` e libera a promessa presa no renderer. E uma trava de
+   * reentrância impede dois diálogos para a mesma aba (Ctrl+P repetido, ou
+   * Ctrl+P junto do menu de contexto).
+   */
+  async printTab(id: string): Promise<boolean> {
+    if (this.#homeTabs.has(id) || this.#printing.has(id)) return false;
+    const contents = this.#surfaces.get(id)?.view.webContents;
+    if (!contents || contents.isDestroyed()) return false;
+    this.#printing.add(id);
+    try {
+      return await new Promise<boolean>(resolve => {
+        let done = false;
+        const finish = (value: boolean): void => { if (done) return; done = true; resolve(value); };
+        contents.once("destroyed", () => finish(false));
+        contents.print({ printBackground: true }, (success, reason) => {
+          if (!success && reason && reason !== "cancelled") console.error("Moon print failed", reason);
+          finish(success);
+        });
+      });
+    } finally {
+      this.#printing.delete(id);
+    }
   }
 
   zoomActivePage(windowId: string, action: ZoomAction): void {
@@ -611,6 +688,7 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
   ): void {
     const contents = surface.view.webContents;
     installZoomShortcuts(contents, action => changeInterfaceZoom(contents, action));
+    forwardPageShortcuts(contents, () => this.windows.get(windowId)?.webContents, () => this.#activeTabs.get(windowId) === id);
     installInterfaceWheel(contents, this.windows.require(windowId).webContents);
 
     this.#installWindowOpenHandler(id, windowId, contents);
@@ -636,13 +714,21 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
       this.#replaceTab(id, { loading: false });
       this.#syncFromContents(id, this.#completeHistoryEntry(id, windowId));
     });
+    contents.on("found-in-page", (_event, result) => {
+      this.#emitFindResult(findResultFor(id, result));
+    });
     contents.on("did-navigate", (_event, url) => {
+      // Documento novo, contagem antiga não vale mais: a barra de busca zera.
+      this.#emitFindResult({ tabId: id, activeMatch: 0, matches: 0, final: true });
       if (!this.#homeTabs.has(id)) this.#replaceTab(id, { url });
       if (!this.#requireTab(id).private && /^https?:\/\//i.test(url)) this.#historyCandidates.set(id, { startedAt: Date.now(), navigationType: this.#nextNavigationTypes.get(id) ?? "link" });
       this.#nextNavigationTypes.delete(id);
       this.#emitUpdate(id);
     });
-    contents.on("did-navigate-in-page", (_event, url) => {
+    contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+      // A barra de endereço é fronteira de confiança: um subframe (iframe de
+      // terceiro, anúncio, widget) não pode escrever a URL que o usuário vê. SEC01.
+      if (!isMainFrame) return;
       this.#replaceTab(id, { url });
       this.#emitUpdate(id);
     });
@@ -654,8 +740,10 @@ export class ElectronBrowserManager implements ElectronBrowserBackend {
       const faviconUrl = favicons.find(url => /^https:\/\//i.test(url) || /^data:image\//i.test(url)); if (!faviconUrl) return;
       this.#replaceTab(id, { faviconUrl }); this.#emitUpdate(id);
     });
-    contents.on("did-fail-load", (_event, errorCode, errorDescription, validatedUrl) => {
-      if (errorCode === -3) return;
+    contents.on("did-fail-load", (_event, errorCode, _errorDescription, validatedUrl, isMainFrame) => {
+      // Mesma fronteira: um subframe que falha não reescreve a barra de endereço
+      // nem levanta erro de navegação para a aba inteira.
+      if (errorCode === -3 || !isMainFrame) return;
       this.#historyCandidates.delete(id);
       this.#replaceTab(id, { loading: false, url: validatedUrl || this.#requireTab(id).url });
       this.#emitUpdate(id, navigationFailureMessage(errorCode));

@@ -27,9 +27,21 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
 asarUnpack:
   - node_modules/better-sqlite3/**
+# Sem declarar os esquemas web, `setAsDefaultProtocolClient` não tem onde se
+# apoiar: no Windows o Moon pode nem aparecer na lista de Aplicativos Padrão, e
+# no Linux o `.desktop` sai sem os MIME types de navegador.
+protocols:
+  - name: Endereço web
+    schemes:
+      - http
+      - https
 linux:
   category: Network;WebBrowser
   syncDesktopName: true
+  mimeTypes:
+    - x-scheme-handler/http
+    - x-scheme-handler/https
+    - text/html
   maintainer: Heitgh <207310826+heitgh@users.noreply.github.com>
   icon: assets/branding/moon-icon.svg
   artifactName: Moon-Browser-${version}-Linux-x64.${ext}

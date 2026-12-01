@@ -1,2 +1,11 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Fixtures e binarios: nunca normalizar fim de linha. Um PDF tem offsets de
+# `xref` em bytes exatos; converter LF->CRLF no checkout corromperia o arquivo.
+*.pdf binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.gif binary
+*.ico binary

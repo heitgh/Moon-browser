@@ -89,3 +89,13 @@
 .moon-browser-viewport { inset: 0; pointer-events: none; position: absolute; }
 html[data-moon-html-fullscreen="true"] #moon-root { visibility: hidden; }
 html[data-moon-html-fullscreen="true"], html[data-moon-html-fullscreen="true"] body { background: #000; }
+
+/* Sugestões da omnibox (B3). A lista sai sob a barra de endereço; a barra
+   precisa de position relativa para ancorar a lista absoluta. */
+.moon-address { position: relative; }
+.moon-omnibox-suggestions { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 40; margin: 0; padding: var(--moon-space-1); list-style: none; background: var(--moon-surface); border: 1px solid var(--moon-border); border-radius: var(--moon-radius); box-shadow: 0 16px 48px rgba(0,0,0,0.28); max-height: 50vh; overflow-y: auto; }
+.moon-omnibox-suggestions[hidden] { display: none; }
+.moon-omnibox-suggestion { display: flex; align-items: baseline; gap: var(--moon-space-2); padding: var(--moon-space-1) var(--moon-space-2); border-radius: var(--moon-radius-sm); cursor: pointer; }
+.moon-omnibox-suggestion[aria-selected="true"], .moon-omnibox-suggestion:hover { background: color-mix(in srgb, var(--moon-accent) 18%, transparent); }
+.moon-omnibox-suggestion-title { color: var(--moon-text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.moon-omnibox-suggestion-subtitle { color: var(--moon-text-muted); font-size: 0.82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-left: auto; }

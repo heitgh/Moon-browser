@@ -3,6 +3,8 @@ import type { BrowserApplicationApi } from "../../application/browser-applicatio
 import type { WindowManager } from "../main/window-manager.js";
 import type { IpcRouter } from "./ipc-router.js";
 import { parseSitePermissionKey } from "../../../../packages/ipc/site-permission-contract.js";
+import { parseFindInPageRequest, parseFindStopAction } from "../../../../packages/ipc/find-in-page-contract.js";
+import { DEFAULT_FEATURE_FLAGS, featureEnabled } from "../../../../config/feature-flags.js";
 
 interface TabPayload { readonly tabId: string; }
 interface NavigatePayload extends TabPayload { readonly url: string; }
@@ -67,6 +69,9 @@ export function registerBrowserIpc(
   router.register("browser:forward", (event, payload: TabPayload) => browser.goForward(ownedTab(event, payload)));
   router.register("browser:reload", (event, payload: TabPayload & { readonly bypassCache?: boolean }) =>
     browser.reload(ownedTab(event, payload), payload.bypassCache === true));
+  // `ownedTab` garante que a aba e da janela que pediu: imprimir a aba de outra
+  // janela seria vazar conteudo entre perfis.
+  router.register("browser:print", (event, payload: TabPayload) => browser.printTab(ownedTab(event, payload)));
   router.register("browser:stop", (event, payload: TabPayload) => browser.stopLoading(ownedTab(event, payload)));
   router.register("browser:set-bounds", (event, payload: BoundsPayload) => {
     if (!payload || ![payload.x, payload.y, payload.width, payload.height].every(Number.isFinite)) {
@@ -81,6 +86,17 @@ export function registerBrowserIpc(
     }
     browser.setContentVisible(windowIdFor(event), payload.visible);
   });
+  if (featureEnabled(DEFAULT_FEATURE_FLAGS, "find-in-page")) {
+  router.register("browser:find-in-page", (event, payload: unknown) => {
+    // Posse da aba primeiro, conteúdo depois: nem o texto é lido antes de saber de quem é a aba.
+    ownedTab(event, payload as TabPayload);
+    browser.findInPage(parseFindInPageRequest(payload));
+  });
+  router.register("browser:find-stop", (event, payload: unknown) => {
+    ownedTab(event, payload as TabPayload);
+    browser.stopFindInPage(parseFindStopAction(payload));
+  });
+  }
   router.register("browser:set-search-template", (event, payload?: { readonly template?: string }) => {
     if (!payload || typeof payload.template !== "string") throw new TypeError("A search template is required");
     browser.setSearchTemplate(windowIdFor(event), payload.template);

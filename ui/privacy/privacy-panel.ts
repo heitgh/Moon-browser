@@ -112,7 +112,10 @@ export class PrivacyPanel {
     this.#filterStatus.textContent = {
       active: "Listas de bloqueio ativas.",
       disabled: "Proteção desativada neste perfil.",
-      loading: "Listas ainda indisponíveis. Aguarde a inicialização.",
+      // Ocioso não é falha nem espera: as listas só são buscadas quando a
+      // proteção for usada, para o Moon não contatar terceiro sem motivo.
+      idle: "As listas serão carregadas na primeira navegação.",
+      loading: "Carregando as listas de bloqueio.",
       failed: "O carregamento das listas falhou."
     }[state.protection.phase];
     this.#renderPermissions(state.permissions);

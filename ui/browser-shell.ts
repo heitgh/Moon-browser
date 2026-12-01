@@ -44,6 +44,7 @@ import { HomeView } from "./browser-shell/components/home-view.js";
 import { TabStrip } from "./browser-shell/components/tab-strip.js";
 import { WorkspaceBar } from "./browser-shell/components/workspace-bar.js";
 import { Toolbar } from "./browser-shell/components/toolbar.js";
+import { FindBar } from "./browser-shell/components/find-bar.js";
 import { createMoonProfileBackup } from "../packages/storage/backup/profile-backup.js";
 import { CustomizationStore } from "./customization/customization-store.js";
 import { CustomizationApplier } from "./customization/customization-applier.js";
@@ -61,13 +62,20 @@ import { FocusPanel } from "./focus/focus-panel.js";
 import { CommandCenter, type CommandCenterItem } from "./command-center/command-center.js";
 import { MoonNotesPanel } from "./notes/moon-notes-panel.js";
 import { ProfileSecurityPanel } from "./security/profile-security-panel.js";
+import { SHORTCUTS, findShortcut, type Shortcut as KeyboardShortcut } from "../packages/shortcuts/keyboard-shortcuts.js";
+import { OmniboxSuggestions } from "./browser-shell/components/omnibox-suggestions.js";
+import { buildOmniboxSuggestions, type OmniboxSuggestion } from "../packages/omnibox/suggestions.js";
 
 const AI_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "ai");
 const MODULES_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "extensions") || featureEnabled(DEFAULT_FEATURE_FLAGS, "plugins");
+const FIND_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "find-in-page");
+const SUGGESTIONS_ENABLED = featureEnabled(DEFAULT_FEATURE_FLAGS, "omnibox-suggestions");
 
 class BrowserShell {
   readonly #bridge = moonBrowserBridge();
   #resourcesPanel: ResourcesPanel | undefined;
+  /** Abas fechadas nesta janela, para o Ctrl+Shift+T. Só em memória. */
+  readonly #closedTabs: { readonly url: string; readonly workspaceId: string }[] = [];
   #profileSecurityPanel: ProfileSecurityPanel | undefined;
   readonly #customization = CustomizationStore.load();
   readonly #customizationApplier = new CustomizationApplier();
@@ -93,9 +101,9 @@ class BrowserShell {
     onOpenDownloads: () => this.#toggleDrawer("downloads"),
     onOpenModules: () => this.#toggleDrawer("extensions"),
     onOpenProfile: () => this.#toggleDrawer("profiles"),
-    onOpenMenu: () => { void this.#openSettings(); }
+    onOpenMenu: () => { void this.#openSettings(); },
+    onOmniboxInput: value => this.#refreshOmniboxSuggestions(value)
   }, { ai: AI_ENABLED, modules: MODULES_ENABLED });
-  readonly #omnibox = this.#toolbar.omnibox;
   readonly #homeView = new HomeView(value => { void this.#navigate(value); }, value => { void this.#createTab(value); }, () => this.#toggleDrawer("focus"), {
     onBegin: () => this.#customization.beginPreview(),
     onMove: (source, target) => this.#moveHomeWidget(source, target),
@@ -129,6 +137,7 @@ class BrowserShell {
   readonly #bookmark = this.#toolbar.bookmark;
   readonly #securityPill = this.#toolbar.securityPill;
   readonly #securityText = this.#toolbar.securityText;
+  readonly #omniboxSuggestions = new OmniboxSuggestions(this.#toolbar.omnibox, { onActivate: suggestion => this.#activateSuggestion(suggestion) });
   readonly #status = el("div", "moon-status");
   readonly #updateButton = btn("moon-update-entry", "Verificar atualizações", "download");
   readonly #privateBadge = el("div", "moon-private-badge", "ANÔNIMO");
@@ -151,7 +160,9 @@ class BrowserShell {
   #noteDocuments: ProfileNoteDocument[] = [];
   #shortcuts = load<Shortcut[]>(KEYS.shortcuts, []);
   #themes = load<SavedTheme[]>(KEYS.themes, []);
-  #adblock: AdblockStatus = { phase: "loading", enabled: true, blockedCount: 0 };
+  // "idle" e não "loading": antes do primeiro status chegar nada está carregando,
+  // e dizer "carregando" seria mentira na tela desde o primeiro quadro.
+  #adblock: AdblockStatus = { phase: "idle", enabled: true, blockedCount: 0 };
   #sitePermissions: readonly SitePermissionRecord[] = [];
   #workspaceDeleting = false;
   #workspaceId = this.#workspaces.find(workspace => !workspace.archived)?.id ?? "research";
@@ -159,6 +170,16 @@ class BrowserShell {
   #windowGuest = false;
   #activeProfile: LocalProfileSummary | undefined;
   #profiles: readonly LocalProfileSummary[] = [];
+  readonly #findBar = new FindBar({
+    search: (text, options) => {
+      const tabId = this.#activeTabId; if (!tabId) return;
+      void this.#bridge?.findInPage?.(tabId, text, options)?.catch(error => this.#showError(error));
+    },
+    close: () => {
+      const tabId = this.#activeTabId; if (!tabId) return;
+      void this.#bridge?.stopFindInPage?.(tabId)?.catch(() => undefined);
+    }
+  });
   #activeTabId: string | undefined;
   #openDrawer: Drawer | undefined;
   #settings: HTMLElement | undefined;
@@ -182,6 +203,23 @@ class BrowserShell {
       if (saved) await this.#reloadProfileData(); return saved;
     } });
     this.#permissionController = this.#bridge ? new PermissionPromptController({ container, bridge: this.#bridge, onError: error => this.#showError(error), onPermissionsChanged: records => { this.#sitePermissions = records; this.#renderDrawer(); }, onIdle: async () => { if (!this.#settings) await this.#bridge!.setContentVisible(true); } }) : undefined;
+    if (SUGGESTIONS_ENABLED) {
+      // A lista fica sob a barra de endereço; a Toolbar segue dona das teclas e
+      // só consulta este controlador antes de navegar (B3).
+      this.#toolbar.address.append(this.#omniboxSuggestions.element);
+      this.#toolbar.attachSuggestions({
+        isOpen: () => this.#omniboxSuggestions.isOpen,
+        move: delta => this.#omniboxSuggestions.move(delta),
+        close: () => this.#omniboxSuggestions.close(),
+        activate: () => {
+          const suggestion = this.#omniboxSuggestions.activeSuggestion();
+          if (!suggestion) return false;
+          this.#omniboxSuggestions.close();
+          this.#activateSuggestion(suggestion);
+          return true;
+        }
+      });
+    }
     this.#notesPanel = new MoonNotesPanel({ mutate: mutation => this.#mutateProfileData(mutation), refresh: () => this.#reloadProfileData(), onScratchChanged: content => { this.#notes = content; this.#refreshHomeData(); }, activeContext: () => { const tab = this.#activeTabId ? this.#tabs.get(this.#activeTabId) : undefined; return { ...(tab && this.#isWeb(tab.url) ? { url: tab.url } : {}), ...(tab ? { tabId: tab.id } : {}), workspaceId: this.#workspaceId }; }, importMarkdown: () => this.#bridge?.importMarkdownNote() ?? Promise.resolve(null), exportMarkdown: id => this.#bridge?.exportMarkdownNote(id) ?? Promise.resolve(false) });
   }
 
@@ -190,6 +228,12 @@ class BrowserShell {
     if (this.#customization.loadResult.message) this.#flash(this.#customization.loadResult.message);
     if (!this.#bridge) { this.#status.textContent = "Prévia da interface — use npm run dev:desktop para navegar."; return; }
     this.#bridge.onResourcesOpen?.(() => { if (this.#openDrawer !== "resources") this.#toggleDrawer("resources"); });
+    // Atalho pressionado com o foco na página: o processo principal reconhece e
+    // repassa, porque o keydown da shell não vê teclas da WebContentsView.
+    this.#bridge.onShortcut?.(payload => {
+      const shortcut = SHORTCUTS.find(item => item.id === payload.id && item.argument === payload.argument);
+      if (shortcut) this.#runShortcut(shortcut);
+    });
     this.#bridge.onWorkspaceDeleting?.(({ source, target }) => { this.#workspaceDeleting = true; if (this.#workspaceId === source) this.#workspaceId = target; });
     this.#bridge.onWorkspaceChanged?.(() => { this.#workspaceDeleting = false; void this.#reloadProfileData(); });
     this.#bridge.onTabUpdated(update => this.#applyUpdate(update));
@@ -198,6 +242,7 @@ class BrowserShell {
     this.#bridge.onDownloadsUpdated(downloads => { this.#downloads = downloads; this.#downloadShelf.render(downloads, this.#nativeUpdate); this.#renderDrawer(); this.#refreshHomeData(); });
     this.#bridge.onAdblockStatus(status => { this.#adblock = status; this.#renderAdblock(); this.#renderDrawer(); });
     this.#bridge.onPermissionRequested(request => this.#permissionController?.enqueue(request));
+    if (FIND_ENABLED) this.#bridge.onFindResult?.(result => { if (result.tabId === this.#activeTabId) this.#findBar.render(result); });
     try {
       const context = await this.#bridge.getWindowContext(); this.#windowPrivate = context.private; this.#windowGuest = context.guest; this.#profiles = await this.#bridge.listLocalProfiles(); this.#activeProfile = this.#profiles.find(profile => profile.id === context.profileId); this.#renderProfileIdentity(); this.#renderPrivateIdentity(); this.#sitePermissions = await this.#bridge.listSitePermissions();
       const legacyRaw = localStorage.getItem(CUSTOMIZATION_V3_STORAGE_KEY) ?? localStorage.getItem(CUSTOMIZATION_V2_STORAGE_KEY);
@@ -325,16 +370,58 @@ class BrowserShell {
 
     const content = el("div", "moon-content"); this.#renderHomeShortcuts(); this.#stage.append(this.#home, this.#viewport, this.#status); content.append(this.#stage);
     this.#zenExit.append(el("span", "", "Sair do Foco")); this.#zenExit.hidden = true; this.#zenExit.addEventListener("click", () => this.#focus?.end());
-    main.append(tabsBar, this.#toolbar.element, this.#workspaceBar.element, content, this.#downloadShelf.element); shell.append(this.#chromeWallpaper, rail, this.#drawer, main); this.container.replaceChildren(shell, this.#zenExit);
+    main.append(tabsBar, this.#toolbar.element, this.#workspaceBar.element, content, this.#findBar.element, this.#downloadShelf.element); shell.append(this.#chromeWallpaper, rail, this.#drawer, main); this.container.replaceChildren(shell, this.#zenExit);
     this.#renderAdblock();
   }
 
   async #createTab(url?: string): Promise<void> { if (!this.#bridge) return; try { const tab = await this.#bridge.createTab(url, this.#workspaceId); this.#tabs.set(tab.id, tab); this.#activeTabId = tab.id; this.#render(); } catch (error) { this.#showError(error); } }
-  async #activate(tabId: string): Promise<void> { if (!this.#bridge || !this.#tabs.has(tabId)) return; if (tabId !== this.#activeTabId && this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); this.#activeTabId = tabId; for (const [id, tab] of this.#tabs) this.#tabs.set(id, { ...tab, active: id === tabId }); this.#render(); try { await this.#bridge.activateTab(tabId); } catch (error) { this.#showError(error); } }
+  async #activate(tabId: string): Promise<void> { if (!this.#bridge || !this.#tabs.has(tabId)) return; if (tabId !== this.#activeTabId) this.#findBar.close(); if (tabId !== this.#activeTabId && this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); this.#activeTabId = tabId; for (const [id, tab] of this.#tabs) this.#tabs.set(id, { ...tab, active: id === tabId }); this.#render(); try { await this.#bridge.activateTab(tabId); } catch (error) { this.#showError(error); } }
   async #close(tabId: string): Promise<void> { if (!this.#bridge) return; try { await this.#bridge.closeTab(tabId); } catch (error) { this.#showError(error); } }
-  async #handleClosed(tabId: string): Promise<void> { this.#tabs.delete(tabId); this.#navigation.delete(tabId); this.#favicons.delete(tabId); this.#pendingFavicons.delete(tabId); const tabs = this.#workspaceTabs(); const active = tabs.find(tab => tab.active) ?? tabs.at(-1); this.#activeTabId = active?.id; if (!active && !this.#workspaceDeleting) await this.#createTab(); else if (active) await this.#activate(active.id); this.#renderDrawer(); }
+  async #handleClosed(tabId: string): Promise<void> {
+    // Guardar antes de apagar, para o Ctrl+Shift+T. Fora: a aba nova em branco
+    // (reabrir não devolve nada) e a exclusão de uma área inteira, que jogaria
+    // dezenas de abas na pilha de uma vez.
+    const fechada = this.#tabs.get(tabId);
+    if (fechada && !this.#workspaceDeleting && this.#isWeb(fechada.url)) {
+      this.#closedTabs.push({ url: fechada.url, workspaceId: fechada.workspaceId ?? this.#workspaceId });
+      if (this.#closedTabs.length > 25) this.#closedTabs.shift();
+    }
+    this.#tabs.delete(tabId); this.#navigation.delete(tabId); this.#favicons.delete(tabId); this.#pendingFavicons.delete(tabId); const tabs = this.#workspaceTabs(); const active = tabs.find(tab => tab.active) ?? tabs.at(-1); this.#activeTabId = active?.id; if (!active && !this.#workspaceDeleting) await this.#createTab(); else if (active) await this.#activate(active.id); this.#renderDrawer(); }
   async #showHome(): Promise<void> { this.#closeDrawer(); if (!this.#bridge) return; if (this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); if (!this.#activeTabId) return this.#createTab(); try { await this.#bridge.showHome(this.#activeTabId); } catch (error) { this.#showError(error); } }
   async #navigate(value: string, bypassFocus = false): Promise<void> { if (!this.#bridge || !value.trim()) return; const url = this.#resolveInput(value); if (url === "moon://newtab") return this.#showHome(); if (!bypassFocus && this.#focus && !this.#focus.isAllowed(url, this.#workspaceId)) { this.#focus.interrupt(); this.#pendingFocusNavigation = url; this.#toggleDrawer("focus"); return; } this.#pendingFocusNavigation = undefined; this.#closeDrawer(); if (this.#settingsCenter?.presentation === "page") await this.#dismissSettings(false); if (!this.#activeTabId) return this.#createTab(url); this.#status.textContent = ""; try { const internal = normalizeMoonInternalUrl(url); if (internal) await this.#bridge.showInternalPage(this.#activeTabId, internal); else await this.#bridge.navigate(this.#activeTabId, url); } catch (error) { this.#showError(error); } }
+  /** Recalcula a lista de sugestões ao digitar; `open([])` fecha sozinho (B3). */
+  #refreshOmniboxSuggestions(value: string): void {
+    if (!SUGGESTIONS_ENABLED) return;
+    const search = this.#customization.config.search;
+    const provider = search.providers.find(item => item.id === search.defaultEngine);
+    // Janela anônima ou de convidado não sugere dados do perfil — nem histórico
+    // (que ela não guarda) nem favoritos (que são do perfil de quem a abriu).
+    const semPerfil = this.#windowPrivate || this.#windowGuest;
+    const history = semPerfil ? [] : this.#history.map(item => ({ title: item.title, url: item.url }));
+    const bookmarks = semPerfil ? [] : this.#bookmarks.map(item => ({ title: item.title, url: item.url }));
+    const commands = this.#commandItems()
+      .filter(item => item.kind === "command")
+      .map(item => ({ id: item.id, title: item.title, keywords: item.keywords }));
+    const items = buildOmniboxSuggestions(value, {
+      history, bookmarks, commands, searchEngineLabel: provider?.name ?? "web"
+    });
+    this.#omniboxSuggestions.open(items);
+  }
+
+  #activateSuggestion(suggestion: OmniboxSuggestion): void {
+    // Qualquer ativação (teclado ou clique) fecha a lista e encerra a edição —
+    // senão o clique deixava a lista aberta e a flag de "editado" presa, e a
+    // barra mantinha o texto digitado em vez da URL de destino.
+    this.#omniboxSuggestions.close();
+    this.#toolbar.notifySubmitted();
+    if (suggestion.kind === "command") {
+      const command = this.#commandItems().find(item => item.id === suggestion.commandId);
+      void command?.action();
+      return;
+    }
+    if (suggestion.value) void this.#navigate(suggestion.value);
+  }
+
   #resolveInput(value: string): string {
     const trimmed = value.trim(); const internal = normalizeMoonInternalUrl(trimmed); if (internal) return internal; const generic = resolveNavigationInput(trimmed); if (!generic.includes("duckduckgo.com/?q=")) return generic;
     const search = this.#customization.config.search; const keywordMatch = /^(?<keyword>[a-z0-9-]+):\s*(?<query>.+)$/i.exec(trimmed);
@@ -356,7 +443,7 @@ class BrowserShell {
     const active = this.#activeTabId ? this.#tabs.get(this.#activeTabId) : undefined; this.#renderTabs(); this.#renderWorkspaces(); const isHome = !active || active.url === "moon://newtab"; const isSettings = Boolean(active && isMoonSettingsUrl(active.url));
     document.documentElement.dataset.moonPage = isHome ? "home" : isSettings ? "settings" : "web";
     if (active && isSettings) void this.#ensureSettingsPage(active.url); else if (this.#settingsCenter?.presentation === "page" && !this.#settingsClosing) void this.#dismissSettings(false);
-    this.#home.hidden = !isHome; this.#homeView.setVisible(isHome); this.#omnibox.value = isHome ? "" : active.url; const nav = active ? this.#navigation.get(active.id) : undefined; this.#back.disabled = !nav?.canGoBack; this.#forward.disabled = !nav?.canGoForward;
+    this.#home.hidden = !isHome; this.#homeView.setVisible(isHome); this.#toolbar.syncAddress(isHome ? "" : active.url, active?.id); const nav = active ? this.#navigation.get(active.id) : undefined; this.#back.disabled = !nav?.canGoBack; this.#forward.disabled = !nav?.canGoForward;
     this.#reload.replaceChildren(svg(active?.loading ? "stop" : "reload")); this.#reload.title = active?.loading ? "Parar" : "Recarregar";
     const saved = active ? this.#bookmarks.some(item => item.url === active.url) : false; this.#bookmark.classList.toggle("is-active", saved); this.#bookmark.title = saved ? "Remover dos favoritos" : "Adicionar aos favoritos";
     this.#rail.get("home")?.classList.toggle("is-active", isHome && !this.#openDrawer); if (isHome) this.#refreshHomeData(); requestAnimationFrame(() => this.#syncBounds());
@@ -584,7 +671,7 @@ class BrowserShell {
   #securityDrawer(): void {
     const hero = el("div", "moon-security-hero"); hero.append(svg("shield"), el("strong", "", "Navegação isolada"), el("span", "", "ATIVA"));
     const adblock = el("div", "moon-adblock-control"); const copy = el("span", "moon-list-copy"); copy.append(el("strong", "", "Moon AdBlock"), el("small", "", this.#adblockDetail()));
-    const toggle = btn(`moon-adblock-toggle${this.#adblock.enabled ? " is-active" : ""}`, this.#adblock.enabled ? "Desativar AdBlock" : "Ativar AdBlock"); toggle.append(el("span")); toggle.disabled = this.#windowPrivate || this.#windowGuest || this.#adblock.phase === "loading" || this.#adblock.phase === "failed"; toggle.addEventListener("click", () => void this.#setAdblockEnabled(!this.#adblock.enabled)); adblock.append(copy, toggle);
+    const toggle = btn(`moon-adblock-toggle${this.#adblock.enabled ? " is-active" : ""}`, this.#adblock.enabled ? "Desativar AdBlock" : "Ativar AdBlock"); toggle.append(el("span")); toggle.disabled = this.#windowPrivate || this.#windowGuest; toggle.addEventListener("click", () => void this.#setAdblockEnabled(!this.#adblock.enabled)); adblock.append(copy, toggle);
     const list = el("div", "moon-security-list");
     [["Context isolation", "A página não acessa APIs internas do Moon."], ["Sandbox", "Sites executam em processos restritos do Chromium."], ["Navegação", "Somente HTTP e HTTPS são aceitos."], ["Workspaces", "Cada espaço usa uma sessão separada."]].forEach(([title, detail]) => { const item = el("div", "moon-security-item"); item.append(el("span", "moon-check", "✓"), el("strong", "", title), el("p", "", detail)); list.append(item); });
     const permissionTitle = el("h3", "moon-panel-section-title", "Permissões por site"); const permissions = el("div", "moon-panel-list");
@@ -606,7 +693,7 @@ class BrowserShell {
     }
   }
 
-  #adblockDetail(): string { if (this.#adblock.phase === "loading") return "Carregando filtros reais…"; if (this.#adblock.phase === "failed") return `Falhou: ${this.#adblock.error ?? "erro desconhecido"}`; return this.#adblock.enabled ? `${this.#adblock.blockedCount} requisições bloqueadas nesta sessão` : "Proteção de anúncios desativada"; }
+  #adblockDetail(): string { if (this.#adblock.phase === "loading") return "Carregando filtros reais…"; if (this.#adblock.phase === "failed") return `Falhou: ${this.#adblock.error ?? "erro desconhecido"}`; if (this.#adblock.phase === "idle" && this.#adblock.enabled) return "Os filtros serão carregados na primeira navegação."; return this.#adblock.enabled ? `${this.#adblock.blockedCount} requisições bloqueadas nesta sessão` : "Proteção de anúncios desativada"; }
   #downloadAction(label: string, name: IconName, action: () => void): HTMLButtonElement { const actionButton = btn("moon-download-action", label, name); actionButton.append(el("span", "", label)); actionButton.addEventListener("click", action); return actionButton; }
   #downloadStateLabel(state: ManagedDownload["state"]): string { return ({ "in-progress": "Baixando", paused: "Pausado", completed: "Concluído", cancelled: "Cancelado", failed: "Falhou" })[state]; }
   #bytes(value: number): string { if (value < 1024) return `${value} B`; if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`; if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`; return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`; }
@@ -639,6 +726,8 @@ class BrowserShell {
         }).element
         : undefined,
       onCheckUpdates: () => this.#checkUpdates(),
+      ...(this.#bridge?.getDefaultBrowserStatus ? { onDefaultBrowserStatus: () => this.#bridge!.getDefaultBrowserStatus!() } : {}),
+      ...(this.#bridge?.requestDefaultBrowser ? { onRequestDefaultBrowser: () => this.#bridge!.requestDefaultBrowser!() } : {}),
       onFetchWallpaper: url => this.#bridge?.fetchWallpaper(url) ?? Promise.reject(new Error("Wallpapers HTTPS exigem o aplicativo desktop.")),
       onImportMoonTheme: () => this.#bridge?.importMoonTheme() ?? Promise.reject(new Error("Moon Themes exigem o aplicativo desktop.")),
       onConfirmMoonTheme: intentId => this.#bridge?.confirmMoonTheme(intentId) ?? Promise.reject(new Error("Moon Themes exigem o aplicativo desktop.")),
@@ -694,7 +783,7 @@ class BrowserShell {
       onSelectManualImportSource: () => this.#bridge!.selectManualImportSource(),
       onImportBrowserProfile: async (sourceId, categories) => { const result = await this.#bridge!.importBrowserProfile({ sourceId, categories }); await this.#reloadProfileData(); return result; },
       onImportBookmarksHtml: async () => { const result = await this.#bridge!.importBookmarksHtml(); if (result) await this.#reloadProfileData(); return result; },
-      onClose: async completed => { this.#onboarding = undefined; await this.#bridge!.setContentVisible(true); if (completed) { await this.#showHome(); requestAnimationFrame(() => this.#omnibox.focus()); } requestAnimationFrame(() => this.#syncBounds()); }
+      onClose: async completed => { this.#onboarding = undefined; await this.#bridge!.setContentVisible(true); if (completed) { await this.#showHome(); requestAnimationFrame(() => this.#toolbar.focusOmnibox()); } requestAnimationFrame(() => this.#syncBounds()); }
     });
     this.#onboarding = flow;
     this.container.append(flow.element);
@@ -756,13 +845,13 @@ class BrowserShell {
     const route = normalizeMoonInternalUrl(url)?.split("/").at(-1);
     if (route === "settings") return { section: "appearance", mode: "simple", view: "section" };
     if (route === "all" || route === "personalize") return { section: "appearance", mode: "advanced", view: "all" };
-    const sections: Readonly<Record<string, SettingsSection>> = { appearance: "appearance", themes: "appearance", home: "home", sidebar: "layout", workspaces: "data", search: "search", privacy: "data", advanced: this.#customization.document.experience.lastSection as SettingsSection };
+    const sections: Readonly<Record<string, SettingsSection>> = { appearance: "appearance", themes: "appearance", home: "home", sidebar: "layout", workspaces: "data", search: "search", privacy: "data", system: "system", advanced: this.#customization.document.experience.lastSection as SettingsSection };
     return { section: sections[route ?? ""] ?? "appearance", mode: "advanced", view: "section" };
   }
 
   #settingsUrl(section: SettingsSection, mode: SettingsMode, view: SettingsView): string {
     if (mode === "simple") return "moon://settings/settings"; if (view === "all") return "moon://settings/all";
-    const route: Readonly<Record<SettingsSection, string>> = { appearance: "appearance", layout: "sidebar", home: "home", typography: "advanced", search: "search", data: "privacy" };
+    const route: Readonly<Record<SettingsSection, string>> = { appearance: "appearance", layout: "sidebar", home: "home", typography: "advanced", search: "search", data: "privacy", system: "system" };
     return `moon://settings/${route[section]}`;
   }
   async #reloadProfileData(): Promise<void> {
@@ -930,22 +1019,108 @@ class BrowserShell {
   #bindShortcuts(): void {
     window.addEventListener("keydown", event => {
       if (event.defaultPrevented || this.#onboarding) return;
-      const mod = event.ctrlKey || event.metaKey; const key = event.key.toLowerCase();
-      if (event.key === "Escape") { if (this.#settingsCenter) void this.#settingsCenter.cancel(); else if (this.#focus?.active) this.#focus.end(); else this.#closeDrawer(); }
-      else if (mod && event.key === ",") { event.preventDefault(); void this.#openSettings(); }
-      else if (mod && event.shiftKey && key === "z") { event.preventDefault(); if (this.#focus?.active) this.#focus.end(); else this.#toggleDrawer("focus"); }
-      else if (mod && event.shiftKey && key === "p") { event.preventDefault(); void this.#openCommandCenter(); }
-      else if (mod && key === "tab") { event.preventDefault(); void this.#cycleTab(event.shiftKey ? -1 : 1); }
-      else if (mod && event.shiftKey && key === "e") { event.preventDefault(); if (this.#openDrawer !== "resources") this.#toggleDrawer("resources"); }
-      else if (mod && event.shiftKey && key === "w") { event.preventDefault(); this.#toggleDrawer("workspaces"); }
-      else if (mod && event.shiftKey && key === "n") { event.preventDefault(); void this.#bridge?.createPrivateWindow(); }
-      else if (mod && key === "l") { event.preventDefault(); this.#toolbar.focusOmnibox(); }
-      else if (mod && key === "k") { event.preventDefault(); this.#homeView.focusSearch(); }
-      else if (mod && key === "t") { event.preventDefault(); void this.#createTab(); }
-      else if (mod && key === "w" && this.#activeTabId) { event.preventDefault(); void this.#close(this.#activeTabId); }
-      else if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); void this.#command("back"); }
-      else if (event.altKey && event.key === "ArrowRight") { event.preventDefault(); void this.#command("forward"); }
+      const shortcut = findShortcut(event);
+      if (!shortcut) return;
+      // Segurar a tecla só repete onde faz sentido. Sem isto, segurar Ctrl+W
+      // fecha todas as abas e segurar Ctrl+D grava o favorito dezenas de vezes
+      // por segundo.
+      if (event.repeat && !shortcut.repeatable) { event.preventDefault(); return; }
+      // O tratador diz se agiu. Só então o evento é consumido: um atalho que
+      // não se aplica ao contexto (Ctrl+F fora de página web, Ctrl+W sem aba)
+      // tem de deixar a tecla seguir seu caminho normal.
+      if (this.#runShortcut(shortcut)) event.preventDefault();
     });
+  }
+
+  #runShortcut(shortcut: KeyboardShortcut): boolean {
+    switch (shortcut.id) {
+      case "escape": {
+        if (this.#findBar.isOpen) this.#findBar.close();
+        else if (this.#settingsCenter) void this.#settingsCenter.cancel();
+        else if (this.#focus?.active) this.#focus.end();
+        else if (this.#openDrawer) this.#closeDrawer();
+        else if (this.#activeTabId && this.#tabs.get(this.#activeTabId)?.loading) void this.#bridge?.stop(this.#activeTabId);
+        else this.#closeDrawer();
+        return false; // Esc nunca consome: a página também pode querer saber
+      }
+      case "tab.new": void this.#createTab(); return true;
+      case "tab.close": if (!this.#activeTabId) return false; void this.#close(this.#activeTabId); return true;
+      case "tab.reopen": void this.#reopenClosedTab(); return true;
+      case "tab.next": void this.#cycleTab(1); return true;
+      case "tab.previous": void this.#cycleTab(-1); return true;
+      case "tab.byIndex": {
+        const target = this.#workspaceTabs()[(shortcut.argument ?? 1) - 1];
+        if (!target) return false;
+        void this.#activate(target.id); return true;
+      }
+      case "tab.last": {
+        const target = this.#workspaceTabs().at(-1);
+        if (!target) return false;
+        void this.#activate(target.id); return true;
+      }
+      case "page.reload": void this.#reloadActive(false); return true;
+      case "page.reloadBypass": void this.#reloadActive(true); return true;
+      case "page.back": void this.#command("back"); return true;
+      case "page.forward": void this.#command("forward"); return true;
+      case "page.home": void this.#showHome(); return true;
+      case "page.print": {
+        // Fora de uma página web (Home, moon://…) não há o que imprimir. Com o
+        // foco na shell o `return false` deixa a tecla seguir; mas com o foco na
+        // página o processo principal já consumiu o Ctrl+P (repasse), então um
+        // `return false` silencioso sumiria com a tecla. Dar um aviso curto, em
+        // vez de nada, cobre os dois caminhos.
+        if (!this.#activeTabId || !this.#bridge?.printTab) return false;
+        if (!this.#activeWebSurface()) { this.#flash("Nada para imprimir nesta página."); return true; }
+        void this.#bridge.printTab(this.#activeTabId).catch(error => this.#showError(error));
+        return true;
+      }
+      case "omnibox.focus": this.#toolbar.focusOmnibox(); return true;
+      case "home.search": this.#homeView.focusSearch(); return true;
+      case "find.open":
+        if (!FIND_ENABLED || !this.#activeWebSurface()) return false;
+        this.#findBar.open(); return true;
+      case "bookmark.toggle": void this.#toggleBookmark(); return true;
+      case "drawer.bookmarks": this.#toggleDrawer("bookmarks"); return true;
+      case "drawer.downloads": this.#toggleDrawer("downloads"); return true;
+      case "drawer.history": this.#toggleDrawer("history"); return true;
+      case "drawer.workspaces": this.#toggleDrawer("workspaces"); return true;
+      case "drawer.resources": if (this.#openDrawer !== "resources") this.#toggleDrawer("resources"); return true;
+      case "drawer.focus":
+        if (this.#focus?.active) this.#focus.end(); else this.#toggleDrawer("focus");
+        return true;
+      case "window.private": void this.#bridge?.createPrivateWindow(); return true;
+      case "settings.open": void this.#openSettings(); return true;
+      case "commandCenter.open": void this.#openCommandCenter(); return true;
+    }
+  }
+
+  async #reloadActive(bypassCache: boolean): Promise<void> {
+    if (!this.#bridge || !this.#activeTabId) return;
+    try { await this.#bridge.reload(this.#activeTabId, bypassCache); } catch (error) { this.#showError(error); }
+  }
+
+  /**
+   * Reabre a última aba fechada (Ctrl+Shift+T). A pilha vive só nesta janela e
+   * só na memória: em janela anônima, fechar a janela leva o histórico embora.
+   *
+   * Reabrir é navegar, então passa pelos mesmos dois cuidados do `#navigate`:
+   * a sessão de Foco pode barrar o endereço, e a aba volta para a **área de
+   * onde saiu**, não para a que estiver aberta agora.
+   */
+  async #reopenClosedTab(): Promise<void> {
+    const fechada = this.#closedTabs.at(-1);
+    if (!fechada) { this.#flash("Nenhuma aba fechada para reabrir."); return; }
+    if (this.#focus && !this.#focus.isAllowed(fechada.url, fechada.workspaceId)) {
+      this.#focus.interrupt();
+      this.#pendingFocusNavigation = fechada.url;
+      this.#toggleDrawer("focus");
+      return;
+    }
+    if (fechada.workspaceId !== this.#workspaceId) await this.#switchWorkspace(fechada.workspaceId);
+    // Só tira da pilha depois de reabrir: se falhar, a URL não se perde.
+    await this.#createTab(fechada.url);
+    const indice = this.#closedTabs.lastIndexOf(fechada);
+    if (indice >= 0) this.#closedTabs.splice(indice, 1);
   }
   async #cycleTab(direction: -1 | 1): Promise<void> { const tabs = this.#workspaceTabs(); if (tabs.length < 2) return; const current = tabs.findIndex(tab => tab.id === this.#activeTabId); const target = tabs[(Math.max(0, current) + direction + tabs.length) % tabs.length]; if (target) await this.#activate(target.id); }
   #isWeb(url: string): boolean { return url.startsWith("https://") || url.startsWith("http://"); }

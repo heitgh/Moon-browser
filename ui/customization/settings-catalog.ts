@@ -1,6 +1,6 @@
 import type { SettingsMode } from "./customization-schema.js";
 
-export type SettingsSection = "appearance" | "layout" | "home" | "typography" | "search" | "data";
+export type SettingsSection = "appearance" | "layout" | "home" | "typography" | "search" | "data" | "system";
 export interface SettingDefinition { readonly id: string; readonly section: SettingsSection; readonly category: string; readonly title: string; readonly description: string; readonly keywords: readonly string[]; readonly level: SettingsMode; readonly scope: "global" | "workspace" | "both"; }
 
 export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
@@ -18,13 +18,43 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   { id: "search-engine", section: "search", category: "Pesquisa", title: "Mecanismo de busca", description: "Escolha e configure o buscador padrão.", keywords: ["google", "duckduckgo", "brave", "buscador", "search engine"], level: "simple", scope: "both" },
   { id: "privacy-controls", section: "data", category: "Privacidade", title: "Cookies, rastreadores e permissões", description: "Gerencie exceções, cookies HTTP e exclusão de dados por site.", keywords: ["privacidade", "cookies", "rastreadores", "permissões", "limpar dados"], level: "simple", scope: "global" },
   { id: "favicons", section: "data", category: "Símbolos dos sites", title: "Favicons e cache local", description: "Controle símbolos, persistência e validade do cache.", keywords: ["ícone do site", "favicon", "símbolo", "site icon", "cache"], level: "advanced", scope: "both" },
-  { id: "settings-page", section: "data", category: "Configurações", title: "Abrir configurações em página completa", description: "Use uma aba interna com mais espaço e links profundos.", keywords: ["abrir configurações em aba", "página completa", "settings page", "moon settings"], level: "simple", scope: "global" }
+  { id: "settings-page", section: "data", category: "Configurações", title: "Abrir configurações em página completa", description: "Use uma aba interna com mais espaço e links profundos.", keywords: ["abrir configurações em aba", "página completa", "settings page", "moon settings"], level: "simple", scope: "global" },
+  { id: "default-browser", section: "system", category: "Sistema", title: "Navegador padrão", description: "Abrir links de outros programas no Moon.", keywords: ["navegador padrão", "default browser", "abrir links", "padrão do sistema", "aplicativo padrão"], level: "simple", scope: "global" }
 ];
+
+/**
+ * Busca por inten\u00e7\u00e3o (6.2): sin\u00f4nimos em portugu\u00eas para quem n\u00e3o sabe o nome
+ * exato da configura\u00e7\u00e3o. A chave (j\u00e1 normalizada, sem acento) \u00e9 a palavra que o
+ * usu\u00e1rio digita; os valores s\u00e3o termos que aparecem de fato em algum item do
+ * cat\u00e1logo. S\u00f3 entram mapeamentos que levam a um resultado real \u2014 sin\u00f4nimo que
+ * n\u00e3o acha nada \u00e9 promessa vazia.
+ */
+const SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+  noturno: ["escuro"], escura: ["escuro"], dark: ["escuro"],
+  claro: ["claro"], light: ["claro"],
+  anuncio: ["rastreadores"], anuncios: ["rastreadores"], propaganda: ["rastreadores"],
+  adblock: ["rastreadores"], ads: ["rastreadores"], bloqueador: ["rastreadores"],
+  camera: ["permissoes"], microfone: ["permissoes"], localizacao: ["permissoes"],
+  notificacoes: ["permissoes"], permissao: ["permissoes"],
+  letra: ["tipografia"], fontes: ["tipografia"], tamanho: ["tipografia", "densidade"],
+  fundo: ["wallpaper"], imagem: ["wallpaper"], parede: ["wallpaper"],
+  buscador: ["pesquisa"], busca: ["pesquisa"], motor: ["pesquisa"],
+  padrao: ["navegador padrao"], links: ["navegador padrao"],
+  aparencia: ["tema"], cor: ["cores"], cores: ["cores"],
+  barra: ["sidebar", "toolbar"], lateral: ["sidebar"],
+  privado: ["privacidade"], seguranca: ["privacidade"], cookie: ["cookies"]
+};
+
+/** Um termo \u00e9 satisfeito se ele \u2014 ou um sin\u00f4nimo seu \u2014 aparece no texto. */
+function termMatches(haystack: string, term: string): boolean {
+  if (haystack.includes(term)) return true;
+  return (SYNONYMS[term] ?? []).some(alias => haystack.includes(alias));
+}
 
 export function searchSettings(query: string): readonly SettingDefinition[] {
   const terms = normalize(query).split(/\s+/).filter(Boolean); if (!terms.length) return [];
   return SETTINGS_CATALOG.map(item => ({ item, haystack: normalize([item.title, item.description, item.category, ...item.keywords].join(" ")) }))
-    .filter(({ haystack }) => terms.every(term => haystack.includes(term)))
+    .filter(({ haystack }) => terms.every(term => termMatches(haystack, term)))
     .sort((left, right) => score(right.haystack, terms) - score(left.haystack, terms))
     .map(({ item }) => item);
 }
