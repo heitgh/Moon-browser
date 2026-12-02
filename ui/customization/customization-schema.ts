@@ -88,6 +88,9 @@ export const SEMANTIC_ICON_NAMES = [
 export type SemanticIconName = (typeof SEMANTIC_ICON_NAMES)[number];
 
 export interface ThemeColors {
+  readonly activeTab?: string;
+  readonly shortcutBackground?: string;
+  readonly shortcutText?: string;
   readonly background: string;
   readonly surface: string;
   readonly elevated: string;
@@ -880,6 +883,9 @@ function config(value: unknown, name: string): CustomizationConfig {
   if (!providers.some((provider) => provider.id === searchValue.defaultEngine))
     throw new Error("O buscador padrão não existe na lista de provedores.");
   const colors: ThemeColors = {
+    ...(colorsValue.activeTab === undefined ? {} : { activeTab: color(colorsValue.activeTab, "activeTab") }),
+    ...(colorsValue.shortcutBackground === undefined ? {} : { shortcutBackground: color(colorsValue.shortcutBackground, "shortcutBackground") }),
+    ...(colorsValue.shortcutText === undefined ? {} : { shortcutText: color(colorsValue.shortcutText, "shortcutText") }),
     background: color(colorsValue.background, "background"),
     surface: color(colorsValue.surface, "surface"),
     elevated: color(colorsValue.elevated, "elevated"),
@@ -906,8 +912,8 @@ function config(value: unknown, name: string): CustomizationConfig {
       },
       colors,
       regions: {
-        toolbar: color(regionsValue.toolbar, "regions.toolbar"),
-        tabs: color(regionsValue.tabs, "regions.tabs"),
+        toolbar: color(appearanceValue.regions === undefined ? colorsValue.toolbar ?? regionsValue.toolbar : regionsValue.toolbar, "regions.toolbar"),
+        tabs: color(appearanceValue.regions === undefined ? colorsValue.tabBar ?? regionsValue.tabs : regionsValue.tabs, "regions.tabs"),
         sidebar: color(regionsValue.sidebar, "regions.sidebar"),
         home: color(regionsValue.home, "regions.home"),
         content: color(regionsValue.content, "regions.content"),

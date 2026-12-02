@@ -1,0 +1,120 @@
+name: Publish approved Lunar test release
+
+# One-time unsigned preview explicitly authorized by the repository owner.
+# The regular signed release workflow and update feeds remain separate.
+on:
+  push:
+    branches: [codex/moon-latest-new-ui]
+    paths: [.github/workflows/publish-lunar-preview.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-lunar-alpha2-preview
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'heitgh/Moon-browser'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: '46869800661'
+      SOURCE_SHA: 4135fdeabd19d2301d6770f64a8da33948d20898
+      RELEASE_TAG: v0.7.0-alpha.2
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Verify the approved build and its quality results
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > /tmp/lunar-run.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" > /tmp/lunar-jobs.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const run = JSON.parse(fs.readFileSync('/tmp/lunar-run.json', 'utf8'));
+          if (run.head_sha !== process.env.SOURCE_SHA || run.status !== 'completed') throw new Error('Unexpected source run');
+          const jobs = JSON.parse(fs.readFileSync('/tmp/lunar-jobs.json', 'utf8')).flatMap(page => page.jobs);
+          for (const name of ['Build Windows x64', 'Build Linux x64']) {
+            if (!jobs.some(job => job.name === name && job.conclusion === 'success')) throw new Error(`Build not verified: ${name}`);
+          }
+          const quality = jobs.filter(job => job.name.startsWith('quality / quality'));
+          if (quality.length !== 2) throw new Error('Expected both platform quality jobs');
+          for (const job of quality) {
+            if (!['success', 'failure'].includes(job.conclusion)) throw new Error('Incomplete quality result');
+            const failed = job.steps.filter(step => step.conclusion === 'failure');
+            if (failed.some(step => step.name !== 'Run npm audit --audit-level=high')) throw new Error('Unapproved quality failure');
+            if (!job.steps.some(step => /test:e2e/.test(step.name) && step.conclusion === 'success')) throw new Error('Desktop tests did not pass');
+          }
+          NODE
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: moon-browser-windows-x64
+          run-id: 46869800661
+          github-token: ${{ github.token }}
+          path: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: moon-browser-linux-x64
+          run-id: 46869800661
+          github-token: ${{ github.token }}
+          path: release
+
+      - name: Verify versions and installer checksums
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { createHash } = require('node:crypto');
+          const expected = new Set([
+            'Moon-Browser-0.7.0-alpha.2-Windows-x64-Setup.exe',
+            'Moon-Browser-0.7.0-alpha.2-Windows-x64-Portable.exe',
+            ...['AppImage', 'deb', 'rpm', 'pacman'].map(ext => `Moon-Browser-0.7.0-alpha.2-Linux-x64.${ext}`)
+          ]);
+          const verified = new Set();
+          for (const manifest of ['SHA256SUMS-windows.txt', 'SHA256SUMS-linux.txt']) {
+            for (const line of fs.readFileSync(`release/${manifest}`, 'utf8').trim().split(/\r?\n/)) {
+              const match = /^([a-f0-9]{64})\s+\*?([^/\\]+)$/i.exec(line);
+              if (!match || !expected.has(match[2]) || verified.has(match[2])) throw new Error('Unexpected checksum entry');
+              const digest = createHash('sha256').update(fs.readFileSync(`release/${match[2]}`)).digest('hex');
+              if (digest !== match[1].toLowerCase()) throw new Error(`Checksum mismatch: ${match[2]}`);
+              verified.add(match[2]);
+            }
+          }
+          if (verified.size !== expected.size) throw new Error('Missing installer checksums');
+          const bom = JSON.parse(fs.readFileSync('release/SBOM.cdx.json', 'utf8'));
+          if (bom.bomFormat !== 'CycloneDX' || !bom.components?.length) throw new Error('Missing SBOM');
+          NODE
+
+      - name: Publish the explicitly approved unsigned prerelease
+        shell: bash
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace it.' >&2
+            exit 1
+          fi
+          assets=(
+            release/Moon-Browser-0.7.0-alpha.2-Windows-x64-Setup.exe
+            release/Moon-Browser-0.7.0-alpha.2-Windows-x64-Portable.exe
+            release/Moon-Browser-0.7.0-alpha.2-Linux-x64.AppImage
+            release/Moon-Browser-0.7.0-alpha.2-Linux-x64.deb
+            release/Moon-Browser-0.7.0-alpha.2-Linux-x64.rpm
+            release/Moon-Browser-0.7.0-alpha.2-Linux-x64.pacman
+            release/SHA256SUMS-windows.txt
+            release/SHA256SUMS-linux.txt
+            release/SBOM.cdx.json
+          )
+          # No updater manifest, blockmap or signed-release marker is published.
+          gh release create "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" --title 'Moon 0.7.0-alpha.2 Lunar — teste experimental' \
+            --notes-file docs/releases/v0.7.0-alpha.2-preview.md --draft --prerelease --latest=false
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > /tmp/lunar-release.json
+          node -e "const r=require('/tmp/lunar-release.json'); if(r.assets.length!==9 || r.assets.some(a=>/\\.yml$|\\.blockmap$/.test(a.name))) throw new Error('Unexpected release assets')"
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

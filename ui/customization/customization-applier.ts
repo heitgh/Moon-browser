@@ -39,6 +39,9 @@ export class CustomizationApplier {
     this.root.dataset.moonWorkspaceSelector = config.workspaceDisplay.compactSelector ? "compact" : "full";
     this.root.style.colorScheme = resolvedMode;
     const variables: Readonly<Record<string, string>> = {
+      "--moon-active-tab": region(appearance.colors.activeTab ?? appearance.colors.background),
+      "--moon-shortcut-background": region(appearance.colors.shortcutBackground ?? appearance.colors.surface),
+      "--moon-shortcut-text": resolvedMode === "light" ? colors.text : appearance.colors.shortcutText ?? colors.text,
       "--moon-user-accent": colors.accent, "--moon-user-accent-soft": `${colors.accent}32`,
       "--moon-bg": colors.background, "--moon-surface": colors.surface, "--moon-surface-raised": colors.elevated,
       "--moon-text": colors.text, "--moon-text-muted": colors.textMuted, "--moon-border": colors.border,

@@ -159,6 +159,16 @@ export class CustomizationCenter {
   get presentation(): "modal" | "page" { return this.#presentation; }
   cancel(): Promise<void> { return this.#close(false); }
 
+  showSection(section: SettingsSection): void {
+    this.#active = section;
+    this.#view = "section";
+    if (section === "appearance" || (section === "data" && this.options.createPrivacyPanel)) this.#mode = "advanced";
+    this.options.store.setExperience(this.#mode, section, this.#view);
+    this.#search.value = "";
+    this.#render();
+    void this.options.onNavigateSection?.(section, this.#mode);
+  }
+
   setPresentation(presentation: "modal" | "page"): void {
     this.#presentation = presentation;
     this.element.dataset.presentation = presentation;
@@ -312,8 +322,8 @@ export class CustomizationCenter {
 
     const colors = this.#group("Editor livre de cores", "HEX e seletor visual. Texto ilegível é rejeitado.", "background surface elevated text accent border success warning danger contraste");
     const grid = element("div", "moon-color-grid");
-    const colorFields: readonly [keyof CustomizationConfig["appearance"]["colors"], string][] = [["background", "Fundo"], ["surface", "Superfície"], ["elevated", "Elevada"], ["text", "Texto"], ["textMuted", "Texto secundário"], ["accent", "Destaque"], ["border", "Borda"], ["success", "Sucesso"], ["warning", "Aviso"], ["danger", "Perigo"]];
-    colorFields.forEach(([key, label]) => grid.append(this.#color(label, config.appearance.colors[key], value => this.#set(`appearance.colors.${key}`, value))));
+    const colorFields: readonly [keyof CustomizationConfig["appearance"]["colors"], string][] = [["activeTab", "Aba ativa"], ["shortcutBackground", "Fundo dos atalhos"], ["shortcutText", "Texto dos atalhos"], ["background", "Fundo"], ["surface", "Superfície"], ["elevated", "Elevada"], ["text", "Texto"], ["textMuted", "Texto secundário"], ["accent", "Destaque"], ["border", "Borda"], ["success", "Sucesso"], ["warning", "Aviso"], ["danger", "Perigo"]];
+    colorFields.forEach(([key, label]) => grid.append(this.#color(label, config.appearance.colors[key] ?? (key === "shortcutText" ? config.appearance.colors.text : key === "shortcutBackground" ? config.appearance.colors.surface : config.appearance.colors.background), value => this.#set(`appearance.colors.${key}`, value))));
     const ratio = contrast(config.appearance.colors.text, config.appearance.colors.background); grid.append(element("output", `moon-contrast-badge${ratio >= 4.5 ? " is-good" : ""}`, `Contraste ${ratio.toFixed(2)}:1`)); colors.append(grid);
     const regions = this.#group("Cores por região", "Tokens semânticos independentes para chrome, Home, conteúdo e seleção.", "toolbar tabs sidebar home conteúdo seleção regiões extrair paleta imagem local"); const regionGrid = element("div", "moon-color-grid"); const regionFields: readonly [keyof CustomizationConfig["appearance"]["regions"], string][] = [["toolbar", "Toolbar"], ["tabs", "Abas"], ["sidebar", "Sidebar"], ["home", "Home"], ["content", "Conteúdo"], ["selection", "Seleção"]]; regionFields.forEach(([key, label]) => regionGrid.append(this.#color(label, config.appearance.regions[key], value => this.#set(`appearance.regions.${key}`, value)))); regions.append(regionGrid, this.#paletteFile());
 

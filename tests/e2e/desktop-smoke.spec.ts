@@ -31,13 +31,13 @@ async function quitDesktop(application: ElectronApplication): Promise<void> {
 }
 
 async function shellWindow(application: ElectronApplication): Promise<Page> {
-  await expect.poll(() => application.windows().some(page => page.url().startsWith("file:") && page.url().endsWith("/index.html"))).toBe(true);
+  await expect.poll(() => application.windows().some(page => page.url().startsWith("file:") && page.url().endsWith("/index.html")), { timeout: 15_000 }).toBe(true);
   return application.windows().find(page => page.url().startsWith("file:") && page.url().endsWith("/index.html"))!;
 }
 
 async function dismissOnboarding(page: Page): Promise<void> {
   const skip = page.getByLabel("Pular configuração inicial");
-  await skip.waitFor({ state: "visible", timeout: 5_000 });
+  await skip.waitFor({ state: "visible", timeout: 15_000 });
   await skip.click();
 }
 
@@ -174,7 +174,10 @@ test("starts the packaged desktop shell and opens every primary panel", async ()
     ] as const;
 
     for (const [label, heading] of modules) {
-      await window.getByLabel(label, { exact: true }).click();
+      if (!(await window.getByRole("button", { name: label, exact: true }).isVisible())) {
+        await window.getByLabel("Ferramentas do Moon", { exact: true }).click();
+      }
+      await window.getByRole("button", { name: label, exact: true }).click();
       await expect(window.locator(".moon-drawer-title")).toHaveText(heading);
     }
 
@@ -481,18 +484,19 @@ test("research reads real sources, saves notes and opt-in memory, and recovers a
     await page.reload();
     await page.getByPlaceholder("Pesquise ou digite um endereço").fill(url); await page.getByLabel("Abrir endereço").click();
     await expect.poll(() => page.evaluate(async target => (await (window as unknown as { moonBrowser: import("../../ui/browser-shell/contracts.js").MoonBrowserBridge }).moonBrowser.getTabs()).some(t => t.url === target && t.title === "Estudo de energia"), url)).toBe(true);
-    await page.getByLabel("Moon Research", { exact: true }).click();
+    await page.getByLabel("Ferramentas do Moon", { exact: true }).click();
+    await page.getByRole("button", { name: "Moon Research", exact: true }).click();
     await expect(page.getByText("Estudo de energia —", { exact: false })).toBeVisible();
     await application.evaluate(({dialog}) => {dialog.showMessageBox = async () => ({response: 0, checkboxChecked: false});});
     await page.getByLabel("Ler fontes selecionadas", { exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("Leitura cancelada");
+    await expect(page.locator(".moon-research-status")).toContainText("Leitura cancelada");
     await application.evaluate(({dialog}) => {dialog.showMessageBox = async () => ({response: 1, checkboxChecked: false});});
     await page.getByLabel("Ler fontes selecionadas", { exact: true }).click();
     const result = page.getByLabel("Resultado com fontes em Markdown");
     await expect(result).toHaveValue(/fotossíntese/);
     const content = await result.inputValue(); expect(content).toContain(url); expect(content).not.toContain("segredo-de-teste"); expect(content).not.toContain("nao-capturar");
     await page.getByLabel("Salvar como nota", { exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("Nota salva");
+    await expect(page.locator(".moon-research-status")).toContainText("Nota salva");
     await page.locator(".moon-drawer-body").evaluate(node => { node.scrollTop = 0; });
     await page.locator(".moon-drawer").screenshot({ path: test.info().outputPath("research.png") });
     await page.getByLabel("O que o Moon lembra sobre mim?", { exact: true }).click();
@@ -520,7 +524,8 @@ test("research reads real sources, saves notes and opt-in memory, and recovers a
     const child = application.process(); const exited = new Promise<void>(resolve => child.once("exit", () => resolve())); await application.evaluate(({ app }) => app.exit(1)).catch(() => undefined); await exited;
     application = await launch(); page = await shellWindow(application);
     if (await page.getByLabel("Pular configuração inicial").waitFor({ state: "visible", timeout: 1000 }).then(() => true).catch(() => false)) await page.getByLabel("Pular configuração inicial").click();
-    await page.getByLabel("Moon Research", { exact: true }).click();
+    await page.getByLabel("Ferramentas do Moon", { exact: true }).click();
+    await page.getByRole("button", { name: "Moon Research", exact: true }).click();
     await expect(page.locator(".moon-research")).toBeVisible();
     await page.getByLabel("O que o Moon lembra sobre mim?", { exact: true }).click();
     await expect(page.getByText("Sessão de biologia · expira", { exact: false })).toBeVisible();

@@ -50,6 +50,7 @@ export class Toolbar {
   readonly ai = button("moon-ai-button", "Abrir Moon AI", "sparkles");
   readonly address = element("form", "moon-address");
   readonly spacer = element("span", "moon-toolbar-spacer");
+  readonly accessories = element("div", "moon-lab-toolbar-slot");
   /** Aba que a barra de endereço está mostrando, para detectar troca de aba. */
   #addressTabId: string | undefined;
   /** Última URL que a aba informou, para detectar navegação de verdade. */
@@ -127,7 +128,7 @@ export class Toolbar {
     } as const;
     const ordered: HTMLElement[] = [];
     for (const item of layout.toolbar.items) { const node = nodes[item.id]; const available = item.id === "ai" ? this.features.ai : item.id === "modules" ? this.features.modules : true; node.hidden = !item.visible || !available; ordered.push(node); }
-    this.element.replaceChildren(...ordered);
+    this.element.replaceChildren(...ordered, this.accessories);
     this.element.classList.toggle("is-auto-hide", layout.toolbar.autoHide);
   }
 

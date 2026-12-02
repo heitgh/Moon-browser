@@ -1,0 +1,22 @@
+/* Visual details from Moon-tests-1 e816b14, adapted to the v4 theme regions.
+ * Keep release layout, native window controls and animated wallpapers authoritative.
+ */
+.moon-tab.is-active {
+  background: var(--moon-active-tab, var(--moon-bg));
+  color: var(--moon-text);
+  border-color: var(--moon-border);
+}
+.moon-shortcut-mark {
+  background: var(--moon-shortcut-background, var(--moon-surface));
+  color: var(--moon-shortcut-text, var(--moon-text));
+  border-color: var(--moon-border);
+}
+.moon-shortcut-label { color: var(--moon-shortcut-text, var(--moon-text)); }
+[data-moon-wallpaper-chrome="on"] .moon-tabs-bar { background: transparent; }
+[data-moon-wallpaper-chrome="on"] .moon-tab {
+  background: color-mix(in srgb, var(--moon-region-tabs) 55%, transparent);
+}
+[data-moon-wallpaper-chrome="on"] .moon-tab.is-active {
+  background: color-mix(in srgb, var(--moon-active-tab, var(--moon-bg)) 85%, transparent);
+}
+.moon-preview-tabs span.is-active { background: var(--moon-active-tab, var(--moon-bg)); }
