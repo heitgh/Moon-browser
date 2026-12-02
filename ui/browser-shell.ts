@@ -1,3 +1,5 @@
+import { installLabChrome } from "./lab/lab-chrome.js";
+import { createLabPresetLayout } from "./lab/lab-presets.js";
 import { PrivacyPanel } from "./privacy/privacy-panel.js";
 import { ResourcesPanel, RESOURCE_SIDEBAR_KEY } from "./resources/resources-panel.js";
 import { DownloadShelf } from "./downloads/download-shelf.js";
@@ -184,6 +186,7 @@ class BrowserShell {
   #openDrawer: Drawer | undefined;
   #settings: HTMLElement | undefined;
   #settingsCenter: CustomizationCenter | undefined;
+  #labCustomizationReady = false;
   #settingsReturnHome = true;
   #settingsClosing = false;
   #settingsOpening = false;
@@ -198,6 +201,7 @@ class BrowserShell {
   #resizeObserver: ResizeObserver | undefined;
 
   constructor(readonly container: HTMLElement) {
+    this.container.classList.add("moon-lunar-lab");
     this.#researchPanel = new ResearchPanel({ bridge: this.#bridge, context: () => ({ workspaceId: this.#workspaceId, private: this.#windowPrivate || this.#windowGuest, tabs: [...this.#tabs.values()] }), saveNote: async (title, markdown, url) => {
       const saved = await this.#mutateProfileData({ type: "note:save", value: { id: `note-${crypto.randomUUID()}`, kind: "note", title, content: markdown, format: "markdown", pinned: false, favorite: false, tags: ["pesquisa"], workspaceId: this.#workspaceId, ...(url ? { sourceUrl: url } : {}) }, expectedRevision: 0 });
       if (saved) await this.#reloadProfileData(); return saved;
@@ -250,6 +254,7 @@ class BrowserShell {
       if (legacyRaw) { try { migrationSource = JSON.parse(legacyRaw) as unknown; } catch { /* the validated local V4 recovery remains the safe source */ } }
       const canonical = await this.#bridge.loadCustomization(migrationSource);
       this.#customization.useCanonical(canonical, document => this.#bridge!.commitCustomization(document));
+      this.#labCustomizationReady = true;
       this.#focus = new FocusSessionController(document.documentElement, context.private ? undefined : localStorage, message => this.#flash(message));
       this.#focus.subscribe(() => this.#renderFocusIndicator());
       await this.#migrateLegacyProfile();
@@ -371,6 +376,14 @@ class BrowserShell {
     const content = el("div", "moon-content"); this.#renderHomeShortcuts(); this.#stage.append(this.#home, this.#viewport, this.#status); content.append(this.#stage);
     this.#zenExit.append(el("span", "", "Sair do Foco")); this.#zenExit.hidden = true; this.#zenExit.addEventListener("click", () => this.#focus?.end());
     main.append(tabsBar, this.#toolbar.element, this.#workspaceBar.element, content, this.#findBar.element, this.#downloadShelf.element); shell.append(this.#chromeWallpaper, rail, this.#drawer, main); this.container.replaceChildren(shell, this.#zenExit);
+    installLabChrome({ root: this.container, rail, toolbar: this.#toolbar.accessories, home: this.#home,
+      offline: false,
+      navigate: url => { void this.#navigate(url); }, settings: section => { void this.#openSettings("modal", section); },
+      contentVisible: visible => this.#bridge?.setContentVisible(visible && !this.#settings && this.#activeWebSurface()) ?? Promise.resolve(),
+      tabs: () => [...this.#tabs.values()], activate: id => { void this.#activate(id); },
+      railControls: this.#rail, workspaces: () => this.#workspaces,
+      presetLayout: createLabPresetLayout(this.#customization, () => !this.#bridge || this.#labCustomizationReady)
+    });
     this.#renderAdblock();
   }
 
@@ -700,8 +713,10 @@ class BrowserShell {
   #empty(name: IconName, title: string, detail: string): void { const empty = el("div", "moon-empty"); empty.append(svg(name), el("strong", "", title), el("p", "", detail)); this.#drawerBody.append(empty); }
 
   async #openSettings(presentation: "modal" | "page" = "modal", initialSection?: SettingsSection): Promise<void> {
+    if (presentation === "modal" && initialSection === "appearance") this.#customization.setExperience("advanced", "appearance");
     if (this.#settingsCenter) {
       if (presentation === "page") { this.#settingsCenter.setPresentation("page"); this.#stage.append(this.#settingsCenter.element); }
+      if (presentation === "modal" && initialSection) this.#settingsCenter.showSection(initialSection);
       return;
     }
     if (this.#settingsOpening) return;
@@ -1075,7 +1090,11 @@ class BrowserShell {
         return true;
       }
       case "omnibox.focus": this.#toolbar.focusOmnibox(); return true;
-      case "home.search": this.#homeView.focusSearch(); return true;
+      case "home.search": {
+        const composer = this.#home.querySelector<HTMLTextAreaElement>(".moon-lab-composer textarea");
+        if (composer?.getClientRects().length) composer.focus(); else this.#homeView.focusSearch();
+        return true;
+      }
       case "find.open":
         if (!FIND_ENABLED || !this.#activeWebSurface()) return false;
         this.#findBar.open(); return true;

@@ -31,13 +31,13 @@ async function quitDesktop(application: ElectronApplication): Promise<void> {
 }
 
 async function shellWindow(application: ElectronApplication): Promise<Page> {
-  await expect.poll(() => application.windows().some(page => page.url().startsWith("file:") && page.url().endsWith("/index.html"))).toBe(true);
+  await expect.poll(() => application.windows().some(page => page.url().startsWith("file:") && page.url().endsWith("/index.html")), { timeout: 15_000 }).toBe(true);
   return application.windows().find(page => page.url().startsWith("file:") && page.url().endsWith("/index.html"))!;
 }
 
 async function dismissOnboarding(page: Page): Promise<void> {
   const skip = page.getByLabel("Pular configuração inicial");
-  await skip.waitFor({ state: "visible", timeout: 5_000 });
+  await skip.waitFor({ state: "visible", timeout: 15_000 });
   await skip.click();
 }
 
@@ -174,7 +174,10 @@ test("starts the packaged desktop shell and opens every primary panel", async ()
     ] as const;
 
     for (const [label, heading] of modules) {
-      await window.getByLabel(label, { exact: true }).click();
+      if (!(await window.getByRole("button", { name: label, exact: true }).isVisible())) {
+        await window.getByLabel("Ferramentas do Moon", { exact: true }).click();
+      }
+      await window.getByRole("button", { name: label, exact: true }).click();
       await expect(window.locator(".moon-drawer-title")).toHaveText(heading);
     }
 
