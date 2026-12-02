@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0-alpha.2 "Lunar" — candidata à publicação
+
+- Integra a interface da branch lunar-ui-lab do Moon-tests-1 à base atual do Moon.
+- Home com horizonte, pesquisa central, personalização visível e lateral configurável.
+- Cinco presets reversíveis; ferramentas ocultas na lateral continuam acessíveis pelo menu.
+- Pesquisa central e serviços laterais usam a navegação real do navegador.
+- Corrige Ctrl+K, acessórios da toolbar e navegação das configurações em página completa.
+- Mantém os patches de dependências da main; revisão de publicação inclui npm audit.
+
+
 ## 0.7.0-alpha.1 "Nova" — em desenvolvimento; não publicada
 
 ### Novas capacidades

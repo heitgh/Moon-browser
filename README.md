@@ -9,17 +9,17 @@
 
 [![Quality](https://github.com/heitgh/Moon-browser/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/heitgh/Moon-browser/actions/workflows/quality.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-7C3AED.svg)](LICENSE)
-[![Current prerelease](https://img.shields.io/badge/prerelease-v0.6.0--alpha.7-7C3AED.svg)](https://github.com/heitgh/Moon-browser/releases/tag/v0.6.0-alpha.7)
-[![Development version](https://img.shields.io/badge/main-0.7.0--alpha.1--Nova-9333EA.svg)](CHANGELOG.md)
+[![Current prerelease](https://img.shields.io/badge/prerelease-v0.7.0--alpha.1-7C3AED.svg)](https://github.com/heitgh/Moon-browser/releases/tag/v0.7.0-alpha.1)
+[![Development version](https://img.shields.io/badge/main-0.7.0--alpha.2--Lunar-9333EA.svg)](CHANGELOG.md)
 
 [**Download**](#download) · [**Website**](https://moon-browser.vercel.app) · [**See the product**](#o-que-o-moon-propoe) · [**Contribute**](CONTRIBUTING.md) · [**Report a bug**](https://github.com/heitgh/Moon-browser/issues)
 
 </div>
 
-![Moon Browser home with workspaces, search and shortcuts](assets/screenshots/update-home-dark.png)
+![Moon Browser com a interface Lunar](assets/screenshots/lunar-home.png)
 
 > [!IMPORTANT]
-> O Moon é experimental. A última pré-release pública é `v0.6.0-alpha.7`; o código `alpha.8` ainda não foi publicado. Não use o Moon como único navegador para dados críticos.
+> O Moon é experimental. A release pública atual é `v0.7.0-alpha.1`; a `v0.7.0-alpha.2` integra a interface Lunar e está em preparação para publicação. Não use o Moon como único navegador para dados críticos.
 
 A `alpha.7` tem atualização nativa no Windows instalado e no AppImage, mas foi lançada antes do novo gate de assinatura. Quando a `alpha.8` assinada for publicada, a migração inicial deverá usar o instalador da [página oficial](https://github.com/heitgh/Moon-browser/releases); depois disso, o atualizador usará um feed separado com verificação de assinatura. O Chromium acompanha o pacote Moon. Consulte a [política de release](docs/security/release-policy.md) e o [histórico](CHANGELOG.md).
 
