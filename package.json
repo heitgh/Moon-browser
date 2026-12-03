@@ -65,12 +65,12 @@
     "scan:brand": "tsx scripts/development/scan-brand.ts"
   },
   "dependencies": {
-    "@ghostery/adblocker-electron": "^2.11.3",
-    "better-sqlite3": "^13.0.3",
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "better-sqlite3": "^13.2.0",
     "cross-fetch": "^4.1.0",
-    "electron-store": "^10.1.0",
+    "electron-store": "^12.0.0",
     "electron-updater": "^6.8.11",
-    "tldts-experimental": "7.4.10"
+    "tldts-experimental": "7.6.3"
   },
   "devDependencies": {
     "@electron/fuses": "^1.8.0",
